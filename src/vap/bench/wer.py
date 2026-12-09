@@ -15,13 +15,19 @@ from whisper_normalizer.english import EnglishTextNormalizer
 
 _norm = EnglishTextNormalizer()
 _DIGITS = re.compile(r"(?<=\d) (?=\d)")
+_TIME_SEP = re.compile(r"(?<=\d)[.:](?=\d\d\b)")  # "2.30" / "2:30" -> "230"
+_LETTERS = re.compile(r"\b([a-z]) (?=[a-z]\b)")  # "m g" -> "mg", "a m" -> "am"
 
 
 def normalize(text: str) -> str:
-    t = _norm(text or "")
+    """Normalize for WER: formatting differences are not recognition errors."""
+    t = _TIME_SEP.sub("", text or "")
+    t = _norm(t)
     prev = None
     while prev != t:
-        prev, t = t, _DIGITS.sub("", t)
+        prev = t
+        t = _DIGITS.sub("", t)
+        t = _LETTERS.sub(r"\1", t)
     return t.strip()
 
 

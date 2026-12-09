@@ -8,9 +8,11 @@ trace.
 
 Personal portfolio project. The business, people and phone numbers are fictional.
 
-> Status: phase 1 of 4 (telephony + agent). Simulated-caller evals, post-call
-> analytics, dashboard, transfer/DTMF/recordings and SIP trunk follow in
-> phases 2–4.
+> **Status:** phase 1 (telephony core) is done. The project is being
+> reshaped into a multi-tenant **Virtual Employees** platform: businesses
+> create AI staff (receptionist, appointment setter, lead qualifier...) in a
+> Next.js builder, backed by Postgres, Qdrant and Dragonfly. The full design
+> and phase plan are in [docs/PLAN.md](docs/PLAN.md).
 
 ## Architecture
 
@@ -130,9 +132,41 @@ Test set: the 73-utterance LibriSpeech dev-clean sample (real read speech) and
 Whisper's English normalizer, with digit runs joined, so "555-201-3344" and
 "five five five two zero one…" compare equal.
 
-_Results: pending. Local models are running now; cloud providers are measured
-once API keys are configured. Numbers will appear here exactly as produced
-by `python scripts/stt_bench.py table`._
+Measured results, exactly as printed by `python scripts/stt_bench.py table`
+(163 clips, 2,026 words; CPU, int8, beam size 5):
+
+| Provider / model | Set | 16 kHz WER | 8 kHz phone WER | 8 kHz upsampled to 16k | Degradation (8k vs 16k) |
+|---|---|---|---|---|---|
+| whisper-base.en (local) | booking | 3.4% | n/a | 4.4% | +1.0 pts |
+| whisper-base.en (local) | librispeech | 8.4% | n/a | 13.4% | +5.0 pts |
+| whisper-base.en (local) | all | 6.2% | n/a | 9.6% | +3.3 pts |
+| whisper-small.en (local) | booking | 4.4% | n/a | 4.5% | +0.1 pts |
+| whisper-small.en (local) | librispeech | 4.3% | n/a | 5.4% | +1.0 pts |
+| whisper-small.en (local) | all | 4.4% | n/a | 5.0% | +0.6 pts |
+
+Whisper resamples everything to 16 kHz internally, so "8 kHz phone" (sending
+raw 8 kHz) doesn't apply to it.
+
+What this shows so far:
+
+- **Narrowband hurts the smaller model far more.** On real speech
+  (LibriSpeech), `base.en` goes from 8.4% to 13.4% WER on phone audio
+  (+5.0 points, about 60% more errors). `small.en` only loses 1.0 point.
+- **The booking set is dominated by names, not codec loss.** Most remaining
+  errors are surnames ("Okonkwo", "Kowalski", "Nguyen") and the spoken
+  email address, in both conditions. That's why the agent asks callers to
+  spell names, and why the Deepgram setup boosts key terms.
+- **Normalization matters.** The first scoring pass counted "2.30" vs "two
+  thirty" and "M G" vs "MG" as errors. Fixing the normalizer (equally for all
+  providers) dropped `base.en` booking WER from 4.3% to 3.4%.
+
+**Cloud providers: not measured yet.** Deepgram (nova-3, nova-2-phonecall),
+OpenAI (gpt-4o-transcribe, gpt-4o-mini-transcribe, whisper-1) and Gemini
+rows are added by `python scripts/stt_bench.py run` once their keys are in
+`.env`. The STT provider for production is chosen from that full table.
+Until then the pipeline defaults to Deepgram nova-3, because it is a
+streaming model and the local Whisper models aren't. That default is
+provisional.
 
 Caveats: the booking sentences are synthetic speech, which is cleaner than
 real callers. LibriSpeech is read audiobook speech, not phone conversation.

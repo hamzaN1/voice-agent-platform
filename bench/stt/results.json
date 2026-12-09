@@ -1,0 +1,134 @@
+[
+  {
+    "provider": "whisper-base.en (local)",
+    "condition": "tel8up16",
+    "set": "librispeech",
+    "wer": 0.13385146804835923,
+    "substitutions": 84,
+    "deletions": 11,
+    "insertions": 60,
+    "words": 1158,
+    "utterances": 73
+  },
+  {
+    "provider": "whisper-base.en (local)",
+    "condition": "tel8up16",
+    "set": "booking",
+    "wer": 0.04413472706155633,
+    "substitutions": 23,
+    "deletions": 6,
+    "insertions": 9,
+    "words": 861,
+    "utterances": 90
+  },
+  {
+    "provider": "whisper-base.en (local)",
+    "condition": "tel8up16",
+    "set": "all",
+    "wer": 0.09559187716691431,
+    "substitutions": 107,
+    "deletions": 17,
+    "insertions": 69,
+    "words": 2019,
+    "utterances": 163
+  },
+  {
+    "provider": "whisper-base.en (local)",
+    "condition": "wb16",
+    "set": "librispeech",
+    "wer": 0.08376511226252159,
+    "substitutions": 68,
+    "deletions": 11,
+    "insertions": 18,
+    "words": 1158,
+    "utterances": 73
+  },
+  {
+    "provider": "whisper-base.en (local)",
+    "condition": "wb16",
+    "set": "booking",
+    "wer": 0.03368176538908246,
+    "substitutions": 18,
+    "deletions": 6,
+    "insertions": 5,
+    "words": 861,
+    "utterances": 90
+  },
+  {
+    "provider": "whisper-base.en (local)",
+    "condition": "wb16",
+    "set": "all",
+    "wer": 0.06240713224368499,
+    "substitutions": 86,
+    "deletions": 17,
+    "insertions": 23,
+    "words": 2019,
+    "utterances": 163
+  },
+  {
+    "provider": "whisper-small.en (local)",
+    "condition": "tel8up16",
+    "set": "librispeech",
+    "wer": 0.0535405872193437,
+    "substitutions": 51,
+    "deletions": 4,
+    "insertions": 7,
+    "words": 1158,
+    "utterances": 73
+  },
+  {
+    "provider": "whisper-small.en (local)",
+    "condition": "tel8up16",
+    "set": "booking",
+    "wer": 0.04529616724738676,
+    "substitutions": 23,
+    "deletions": 9,
+    "insertions": 7,
+    "words": 861,
+    "utterances": 90
+  },
+  {
+    "provider": "whisper-small.en (local)",
+    "condition": "tel8up16",
+    "set": "all",
+    "wer": 0.05002476473501734,
+    "substitutions": 74,
+    "deletions": 13,
+    "insertions": 14,
+    "words": 2019,
+    "utterances": 163
+  },
+  {
+    "provider": "whisper-small.en (local)",
+    "condition": "wb16",
+    "set": "librispeech",
+    "wer": 0.04317789291882556,
+    "substitutions": 43,
+    "deletions": 3,
+    "insertions": 4,
+    "words": 1158,
+    "utterances": 73
+  },
+  {
+    "provider": "whisper-small.en (local)",
+    "condition": "wb16",
+    "set": "booking",
+    "wer": 0.04413472706155633,
+    "substitutions": 23,
+    "deletions": 9,
+    "insertions": 6,
+    "words": 861,
+    "utterances": 90
+  },
+  {
+    "provider": "whisper-small.en (local)",
+    "condition": "wb16",
+    "set": "all",
+    "wer": 0.04358593363051015,
+    "substitutions": 66,
+    "deletions": 12,
+    "insertions": 10,
+    "words": 2019,
+    "utterances": 163
+  }
+]
