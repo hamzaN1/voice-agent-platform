@@ -7,3 +7,5 @@ bench
 .ruff_cache
 .env
 asterisk
+apps
+node_modules

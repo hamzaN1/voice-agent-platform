@@ -48,6 +48,25 @@ class Settings(BaseSettings):
 
     # Storage
     vap_data_dir: Path = Path("data")
+    # Postgres: owner role (migrations, cross-tenant system tasks) and the
+    # RLS-restricted app role used for all tenant work.
+    database_url: str = "postgresql+asyncpg://vap:vap@127.0.0.1:5442/vap"
+    app_database_url: str = "postgresql+asyncpg://vap_app:vap_app@127.0.0.1:5442/vap"
+    redis_url: str = "redis://127.0.0.1:6389/0"
+    qdrant_url: str = "http://127.0.0.1:6343"
+
+    # Web / API
+    api_bind: str = "127.0.0.1"
+    api_port: int = 8700
+    public_url: str = "http://localhost:3070"
+    cookie_secure: bool = False
+    session_ttl_days: int = 14
+    # Sign-ups allowed per client IP per hour (raise for automated tests).
+    signup_limit_per_hour: int = 10
+    # HMAC secret for browser test-call tokens (API -> voice runtime).
+    voice_token_secret: str = "dev-voice-token-secret-change-me"
+    # Fernet key for workspace secrets at rest (webhook secrets, trunk passwords).
+    secrets_key: str = ""
 
     @property
     def db_path(self) -> Path:

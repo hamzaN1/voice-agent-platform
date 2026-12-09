@@ -8,7 +8,8 @@ trace.
 
 Personal portfolio project. The business, people and phone numbers are fictional.
 
-> **Status:** phase 1 (telephony core) is done. The project is being
+> **Status:** phases 1 (telephony core) and 2 (platform foundation:
+> accounts, workspaces, roles, tenant isolation, Next.js app) are done. The project is being
 > reshaped into a multi-tenant **Virtual Employees** platform: businesses
 > create AI staff (receptionist, appointment setter, lead qualifier...) in a
 > Next.js builder, backed by Postgres, Qdrant and Dragonfly. The full design
@@ -226,13 +227,27 @@ Measured on this machine (Ubuntu, Docker 29):
   another device couldn't. So use `check_sdp.sh`, not just the audio test, to
   validate a bridge setup.
 
+## Platform foundation (phase 2)
+
+| Piece | How |
+|---|---|
+| Web app | Next.js 16 (App Router), React 19, TypeScript, Tailwind, Radix primitives, TanStack Query. Talks only to its own origin: `/api/*` is rewritten to FastAPI, so the session cookie is first-party and no CORS is needed. |
+| API types | FastAPI's OpenAPI spec → `openapi-typescript` → typed `openapi-fetch` client. CI fails if the committed spec is stale. |
+| Auth | argon2id passwords; opaque session tokens in Dragonfly (httpOnly, SameSite=Lax cookie, rolling 14-day expiry); mutations require an `X-Requested-With` header (CSRF); login limited per IP and per email, sign-up per IP; unknown email and wrong password are indistinguishable. |
+| Tenancy | A workspace is one business. Members are `owner`, `admin`, `editor` or `viewer`. Invitations are single-use links (only the SHA-256 of the token is stored). The last owner can't leave or be demoted. Publishes, member and settings changes go to an audit log. |
+| Isolation | Two layers. The API resolves `/w/{slug}` to a membership or returns 404 (another tenant's workspace looks the same as one that doesn't exist). Underneath, Postgres **row-level security**: the app connects as `vap_app`, which only sees rows of the workspace set for the current transaction. A query that forgets its `WHERE workspace_id` still can't leak. Tests check both layers. |
+
 ## Quick start
 
 ```bash
 cp .env.example .env        # add ANTHROPIC_API_KEY + DEEPGRAM_API_KEY, change the passwords
 docker compose up -d --build
+open http://localhost:3070  # sign up, create a workspace
 python scripts/telephony_check.py   # optional: automated two-way audio check
 ```
+
+Ports (all chosen to avoid the usual defaults): web 3070, API 8700, voice
+8701/9093, Postgres 5442, Dragonfly 6389, Qdrant 6343, SIP 5070.
 
 Register a softphone (Linphone, Zoiper):
 
@@ -250,9 +265,19 @@ the agent-path echo test.
 
 ```bash
 python -m venv .venv && .venv/bin/pip install -e '.[dev,bench]'
-.venv/bin/pytest            # unit + transport tests, no keys or Docker needed
+docker compose up -d postgres dragonfly qdrant && .venv/bin/alembic upgrade head
+.venv/bin/pytest            # unit, transport, API and tenant-isolation tests (no API keys)
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
+
+cd apps/web && npm ci
+npm run dev                 # http://localhost:3000, with .venv/bin/vap-api running
+npm run lint && npm run typecheck && npm test
+npm run e2e                 # Playwright: starts its own API + web servers
+python ../../scripts/export_openapi.py && npm run gen:api   # after API changes
 ```
+
+Database tests use a separate `vap_test` database and skip themselves when
+Postgres isn't running (CI sets `VAP_REQUIRE_DB=1` so they fail instead).
 
 The transport tests run a real Pipecat pipeline against a fake Asterisk over
 TCP. They check that audio comes back intact, output is paced at about 20 ms
@@ -263,6 +288,11 @@ module.
 ## Layout
 
 ```
+apps/web/            Next.js app (auth, onboarding, workspace shell, settings), Vitest + Playwright
+src/vap/api          FastAPI control plane: auth, workspaces, members, invitations, audit
+src/vap/core         settings-backed DB engines (RLS tenant sessions), Dragonfly client, UUIDv7
+src/vap/models       SQLAlchemy models
+migrations/          Alembic migrations, incl. RLS policies
 asterisk/            Dockerfile, config templates (pjsip, dialplan, rtp, ari), trunk template
 src/vap/audiosocket  AudioSocket protocol + Pipecat transport
 src/vap/agent        pipeline, tools, prompt, providers, latency observer, server

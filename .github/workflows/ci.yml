@@ -8,6 +8,20 @@ on:
 jobs:
   lint-test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: vap, POSTGRES_PASSWORD: vap, POSTGRES_DB: vap }
+        ports: ["5442:5432"]
+        options: --health-cmd "pg_isready -U vap" --health-interval 5s --health-retries 20
+      dragonfly:
+        image: docker.dragonflydb.io/dragonflydb/dragonfly:v1.27.1
+        ports: ["6389:6379"]
+      qdrant:
+        image: qdrant/qdrant:v1.15.5
+        ports: ["6343:6333"]
+    env:
+      VAP_REQUIRE_DB: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -16,12 +30,18 @@ jobs:
           cache: pip
       - name: Install
         run: pip install -e '.[dev]'
+      - name: Database roles
+        run: PGPASSWORD=vap psql -h 127.0.0.1 -p 5442 -U vap -d vap -v ON_ERROR_STOP=1 -f infra/postgres/init.sql
       - name: Ruff
         run: |
-          ruff check src tests scripts
-          ruff format --check src tests scripts
-      - name: Tests (unit; no API keys, no Asterisk)
+          ruff check src tests scripts migrations
+          ruff format --check src tests scripts migrations
+      - name: Tests (unit + Postgres/Dragonfly; no API keys, no Asterisk)
         run: pytest -q
+      - name: OpenAPI types are up to date
+        run: |
+          python scripts/export_openapi.py
+          git diff --exit-code apps/web/lib/api/openapi.json
 
   asterisk-config:
     # Boots the Asterisk image and checks the rendered config loads: endpoints,
@@ -52,3 +72,70 @@ jobs:
         run: docker build -t vap-python:ci .
       - name: Import check
         run: docker run --rm vap-python:ci python -c "import vap.agent.server, vap.audiosocket.transport"
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: vap, POSTGRES_PASSWORD: vap, POSTGRES_DB: vap }
+        ports: ["5442:5432"]
+        options: --health-cmd "pg_isready -U vap" --health-interval 5s --health-retries 20
+      dragonfly:
+        image: docker.dragonflydb.io/dragonflydb/dragonfly:v1.27.1
+        ports: ["6389:6379"]
+      qdrant:
+        image: qdrant/qdrant:v1.15.5
+        ports: ["6343:6333"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: pip install -e .
+      - name: Database roles
+        run: PGPASSWORD=vap psql -h 127.0.0.1 -p 5442 -U vap -d vap -v ON_ERROR_STOP=1 -f infra/postgres/init.sql
+      - name: Migrate
+        run: alembic upgrade head
+      - name: Build web
+        working-directory: apps/web
+        env:
+          API_ORIGIN: http://127.0.0.1:8702
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run build
+      - name: Playwright
+        working-directory: apps/web
+        env:
+          PYTHON: python
+        run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: apps/web/test-results

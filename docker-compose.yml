@@ -5,6 +5,41 @@
 name: voice-agent-platform
 
 services:
+  # ---- data stores (own ports; bound to localhost) --------------------------
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: vap
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vap}
+      POSTGRES_DB: vap
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5442}:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vap -d vap"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:v1.15.5
+    ports:
+      - "127.0.0.1:${QDRANT_PORT:-6343}:6333"
+      - "127.0.0.1:${QDRANT_GRPC_PORT:-6344}:6334"
+    volumes: [qdrant:/qdrant/storage]
+    restart: unless-stopped
+
+  dragonfly:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:v1.27.1
+    command: ["--proactor_threads=2", "--maxmemory=512mb"]
+    ulimits:
+      memlock: -1
+    ports: ["127.0.0.1:${DRAGONFLY_PORT:-6389}:6379"]
+    volumes: [dragonfly:/data]
+    restart: unless-stopped
+
+  # ---- telephony -------------------------------------------------------------
   asterisk:
     build: ./asterisk
     image: vap-asterisk:dev
@@ -25,3 +60,38 @@ services:
     volumes:
       - ./data:/app/data
     restart: unless-stopped
+
+  # ---- platform ---------------------------------------------------------------
+  migrate:
+    image: vap-python:dev
+    network_mode: host
+    env_file: .env
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    image: vap-python:dev
+    network_mode: host
+    env_file: .env
+    command: ["vap-api"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      dragonfly: { condition: service_started }
+    restart: unless-stopped
+
+  web:
+    build: ./apps/web
+    image: vap-web:dev
+    network_mode: host
+    environment:
+      PORT: ${WEB_PORT:-3070}
+      HOSTNAME: 127.0.0.1
+    depends_on: [api]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  qdrant:
+  dragonfly:

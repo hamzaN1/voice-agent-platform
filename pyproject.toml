@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "hamzaN1" }]
 dependencies = [
-    "pipecat-ai[anthropic,deepgram,openai,google,openrouter,grok]==1.18.0",
+    "pipecat-ai[anthropic,deepgram,openai,google,openrouter,grok,webrtc]==1.18.0",
     "fastapi>=0.115",
     "uvicorn>=0.32",
     "httpx>=0.27",
@@ -21,6 +21,14 @@ dependencies = [
     "soundfile>=0.13",
     "python-dotenv>=1.0",
     "jinja2>=3.1",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30",
+    "alembic>=1.14",
+    "psycopg[binary]>=3.2",
+    "argon2-cffi>=23.1",
+    "redis>=5.2",
+    "arq>=0.26",
+    "email-validator>=2.2",
 ]
 
 [project.optional-dependencies]
@@ -30,6 +38,7 @@ dev = ["pytest>=8.3", "pytest-asyncio>=0.25", "ruff>=0.8", "jiwer>=3.1", "whispe
 
 [project.scripts]
 vap-agent = "vap.agent.server:main"
+vap-api = "vap.api.app:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/vap"]
@@ -39,6 +48,7 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
+    "db: needs Postgres + Dragonfly (docker compose up postgres dragonfly qdrant)",
     "integration: needs docker-compose services running",
     "live: calls paid external APIs (needs keys in .env)",
 ]
@@ -52,3 +62,9 @@ src = ["src", "tests", "scripts"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "RUF"]
 ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"migrations/versions/*" = ["E501"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "vap.api.deps.require_role"]
