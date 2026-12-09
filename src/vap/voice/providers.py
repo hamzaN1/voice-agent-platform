@@ -61,9 +61,13 @@ def _anthropic(settings: Settings, model: str, system: str) -> LLMService:
     )
 
 
-def create_llm(settings: Settings, system: str) -> LLMService:
-    provider = settings.llm_provider.lower()
-    model = settings.llm_model or DEFAULT_MODELS.get(provider)
+def create_llm(
+    settings: Settings, system: str, provider: str | None = None, model: str | None = None
+) -> LLMService:
+    """Per-employee provider/model override the deployment default (LLM_PROVIDER/LLM_MODEL)."""
+    provider = (provider or settings.llm_provider).lower()
+    model = model or (settings.llm_model if provider == settings.llm_provider.lower() else "")
+    model = model or DEFAULT_MODELS.get(provider)
     kw: dict[str, Any] = {"system_instruction": system}
     if model:
         kw["model"] = model
@@ -96,39 +100,60 @@ def create_llm(settings: Settings, system: str) -> LLMService:
     raise ValueError(f"Unknown LLM_PROVIDER '{settings.llm_provider}'")
 
 
-def llm_label(settings: Settings) -> str:
-    p = settings.llm_provider.lower()
-    return f"{p}:{settings.llm_model or DEFAULT_MODELS.get(p, 'default')}"
+def llm_label(settings: Settings, provider: str | None = None, model: str | None = None) -> str:
+    p = (provider or settings.llm_provider).lower()
+    m = model or (settings.llm_model if p == settings.llm_provider.lower() else "")
+    return f"{p}:{m or DEFAULT_MODELS.get(p, 'default')}"
 
 
-# Booking vocabulary that generic STT models get wrong on narrowband audio.
-KEYTERMS = ["Maple Grove", "Maple Grove Dental", "cleaning", "checkup", "filling", "whitening"]
+def providers_configured(settings: Settings, provider: str | None = None) -> list[str]:
+    """Names of missing API keys for a call to work (empty = ready)."""
+    p = (provider or settings.llm_provider).lower()
+    keys = {
+        "openai": settings.openai_api_key,
+        "openrouter": settings.openrouter_api_key,
+        "gemini": settings.gemini_api_key,
+        "google": settings.gemini_api_key,
+        "grok": settings.xai_api_key,
+        "xai": settings.xai_api_key,
+    }
+    missing = []
+    # Anthropic can also authenticate via an `ant auth login` profile.
+    if p in keys and not keys[p]:
+        missing.append(f"{p.upper()}_API_KEY")
+    if not settings.deepgram_api_key:
+        missing.append("DEEPGRAM_API_KEY")
+    return missing
 
 
-def create_stt(settings: Settings) -> STTService:
+def create_stt(
+    settings: Settings, sample_rate: int | None = None, keyterms: list[str] | None = None
+) -> STTService:
+    """Keyterms: the business's own vocabulary (name, services, staff), which
+    generic STT models get wrong on narrowband audio."""
     if settings.stt_provider != "deepgram":
         raise ValueError(f"Unsupported STT_PROVIDER '{settings.stt_provider}'")
     return DeepgramSTTService(
         api_key=settings.deepgram_api_key,
-        sample_rate=settings.pipeline_in_sample_rate,
+        sample_rate=sample_rate or settings.pipeline_in_sample_rate,
         settings=DeepgramSTTService.Settings(
             model=settings.stt_model,
             language="en-US",
             smart_format=True,
             punctuate=True,
             interim_results=True,
-            keyterm=KEYTERMS,
+            keyterm=(keyterms or [])[:50],
         ),
     )
 
 
-def create_tts(settings: Settings) -> TTSService:
+def create_tts(settings: Settings, voice: str | None = None, sample_rate: int = 8000) -> TTSService:
+    """Phone calls ask Deepgram for 8 kHz directly (no resampling, fewer bytes;
+    the line can't carry more). Browser calls use 24 kHz."""
     if settings.tts_provider != "deepgram":
         raise ValueError(f"Unsupported TTS_PROVIDER '{settings.tts_provider}'")
-    # Ask Deepgram for 8 kHz directly: no resampling step and fewer bytes on
-    # the wire, since the phone line can't carry more anyway.
     return DeepgramTTSService(
         api_key=settings.deepgram_api_key,
-        sample_rate=8000,
-        settings=DeepgramTTSService.Settings(voice=settings.tts_voice),
+        sample_rate=sample_rate,
+        settings=DeepgramTTSService.Settings(voice=voice or settings.tts_voice),
     )

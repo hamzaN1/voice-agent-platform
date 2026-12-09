@@ -37,7 +37,7 @@ bench = ["faster-whisper>=1.2", "jiwer>=3.1", "whisper-normalizer>=0.1", "soxr>=
 dev = ["pytest>=8.3", "pytest-asyncio>=0.25", "ruff>=0.8", "jiwer>=3.1", "whisper-normalizer>=0.1", "soxr>=0.5"]
 
 [project.scripts]
-vap-agent = "vap.agent.server:main"
+vap-voice = "vap.voice.server:main"
 vap-api = "vap.api.app:main"
 
 [tool.hatch.build.targets.wheel]

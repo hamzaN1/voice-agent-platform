@@ -1,19 +1,20 @@
 # voice-agent-platform
 
-A self-hosted phone agent for a fictional dental clinic, **Maple Grove Dental**.
-Callers reach it over SIP through Asterisk. Audio flows over **AudioSocket**
-into a **Pipecat** pipeline (streaming STT → Claude with tools → TTS) that
-books, looks up and cancels appointments. Every call gets a per-turn latency
-trace.
+A self-hosted, multi-tenant platform for **Virtual Employees**: AI staff
+(receptionist, appointment setter, lead qualifier, after-hours, support) that
+answer a business's phone. Owners build them in a Next.js app from a role
+template, test them in the browser, and publish them to a phone extension.
+Callers reach them over SIP through Asterisk. Audio flows over
+**AudioSocket** into a **Pipecat** pipeline (streaming STT → LLM with tools →
+TTS), and every call gets a per-turn latency trace.
 
-Personal portfolio project. The business, people and phone numbers are fictional.
+Personal portfolio project. The businesses, people and phone numbers are fictional.
 
-> **Status:** phases 1 (telephony core) and 2 (platform foundation:
-> accounts, workspaces, roles, tenant isolation, Next.js app) are done. The project is being
-> reshaped into a multi-tenant **Virtual Employees** platform: businesses
-> create AI staff (receptionist, appointment setter, lead qualifier...) in a
-> Next.js builder, backed by Postgres, Qdrant and Dragonfly. The full design
-> and phase plan are in [docs/PLAN.md](docs/PLAN.md).
+> **Status:** phases 1 (telephony core), 2 (platform foundation) and 3
+> (Virtual Employees: builder, versioned publishing, config-driven voice
+> runtime, conversations) are done. Measurements that need paid API keys
+> (cloud STT accuracy, live-call latency) are marked as pending until keys
+> are added. The design and phase plan are in [docs/PLAN.md](docs/PLAN.md).
 
 ## Architecture
 
@@ -22,13 +23,13 @@ flowchart LR
     phone["Softphone / SIP trunk"] -- "SIP + RTP (G.711 µ-law)" --> ast
     subgraph docker["docker compose (host network)"]
       ast["Asterisk 20<br/>PJSIP, dialplan"]
-      subgraph agent["agent (Python)"]
-        api["HTTP API<br/>call-start / call-next / call-end"]
+      subgraph agent["voice runtime (Python)"]
+        api["HTTP API<br/>call-start / call-next / call-end<br/>WebRTC test calls"]
         tcp["AudioSocket server<br/>(custom Pipecat transport)"]
         pipe["Pipecat pipeline<br/>STT → turn detection → LLM + tools → TTS"]
         trace["turn latency observer"]
       end
-      db[("SQLite<br/>calls, turns, transcript,<br/>appointments")]
+      db[("Postgres (RLS)<br/>employees, versions,<br/>conversations, turns")]
     end
     ast -- "func_curl" --> api
     ast -- "AudioSocket TCP<br/>8 kHz slin, 20 ms frames" --> tcp
@@ -40,18 +41,25 @@ flowchart LR
 
 One call, step by step:
 
-1. A caller dials `7000`. The dialplan answers and calls the agent's
-   `/asterisk/call-start` (func_curl), which creates the call record and
-   returns a UUID.
-2. `AudioSocket(<uuid>, agent:9093)` opens a TCP connection. Asterisk sends
-   the UUID, then 20 ms frames of 8 kHz 16-bit audio. The agent starts a
-   pipeline for that connection.
-3. The agent greets the caller with a fixed TTS line (no LLM round trip), then
-   listens. Silero VAD handles barge-in, Smart Turn v3 decides end of turn, and
-   Claude replies, calling tools against the booking database.
-4. On hang-up (either side), the per-turn latency records and transcript are
-   already in SQLite. The dialplan asks `/asterisk/call-next` whether to hang
-   up or transfer (transfer lands in phase 4).
+1. A caller dials an extension in `7000–7999`. The dialplan answers and calls
+   the voice runtime's `/asterisk/call-start?exten=…` (func_curl). The runtime
+   looks up which workspace and employee own the extension, loads the
+   employee's **published version** (cached in Dragonfly, dropped on publish
+   or pause), creates the conversation and returns its id. Unknown, draft and
+   paused extensions get an empty answer, and the caller hears a
+   not-in-service message.
+2. `AudioSocket(<id>, voice:9093)` opens a TCP connection. Asterisk sends the
+   id, then 20 ms frames of 8 kHz 16-bit audio. The runtime builds a pipeline
+   from that version: its compiled prompt plus per-call context (date, caller
+   ID, whether the business is open), its tools, its voice and model.
+3. The employee greets the caller with a fixed TTS line (no LLM round trip),
+   then listens. Silero VAD handles barge-in, Smart Turn v3 decides end of
+   turn, and the LLM replies, calling tools (availability, booking, messages,
+   leads, transfer) against the workspace's data.
+4. Turns, transcript and tool calls are written as they happen and streamed
+   to the browser (Dragonfly stream → SSE). On hang-up the dialplan asks
+   `/asterisk/call-next` what to do: hang up, or `transfer:<target>`, which it
+   `Dial()`s.
 
 ## Design decisions
 
@@ -211,15 +219,16 @@ existing Asterisk on 5060.
 | Check | How | What it proves |
 |---|---|---|
 | Softphone echo | Dial **600** | Phone ↔ Asterisk RTP both ways |
-| Agent echo | Dial **7001** | Phone ↔ Asterisk ↔ AudioSocket ↔ Pipecat ↔ back |
-| Automated loopback | `python scripts/telephony_check.py` | Plays a chirp over a real SIP call to 7001, reports round-trip similarity |
+| Voice-runtime echo | Dial **601** | Phone ↔ Asterisk ↔ AudioSocket ↔ Pipecat ↔ back |
+| Automated loopback | `python scripts/telephony_check.py` | Plays a chirp over a real SIP call to 601, reports round-trip similarity |
 | Through Docker NAT | `PBX_HOST=<LAN IP> scripts/softphone_sim/run.sh` then `scripts/softphone_sim/check_sdp.sh` | A second Asterisk registers as 6001 via the published ports, calls 600, and prints the media IP the PBX advertises |
 
 Measured on this machine (Ubuntu, Docker 29):
 
-- Host mode: loopback call to 7001 PASS, similarity 0.9999. Test softphone
+- Host mode: loopback call to the echo extension PASS, similarity 0.9999
+  (re-run after the phase 3 runtime rewrite: 19 ms round trip, 0.9999). Test softphone
   registered over the LAN IP, call to 600 PASS.
-- Bridge mode, correct config: 600 and 7001 both PASS; the PBX advertises
+- Bridge mode, correct config: both echo tests PASS; the PBX advertises
   `c=IN IP4 192.168.18.34` (the host's LAN IP).
 - Bridge mode with the LAN wrongly listed in `local_net`: the PBX advertises
   `c=IN IP4 172.28.0.2`. The chirp test still *passed*, because the test
@@ -236,6 +245,29 @@ Measured on this machine (Ubuntu, Docker 29):
 | Auth | argon2id passwords; opaque session tokens in Dragonfly (httpOnly, SameSite=Lax cookie, rolling 14-day expiry); mutations require an `X-Requested-With` header (CSRF); login limited per IP and per email, sign-up per IP; unknown email and wrong password are indistinguishable. |
 | Tenancy | A workspace is one business. Members are `owner`, `admin`, `editor` or `viewer`. Invitations are single-use links (only the SHA-256 of the token is stored). The last owner can't leave or be demoted. Publishes, member and settings changes go to an audit log. |
 | Isolation | Two layers. The API resolves `/w/{slug}` to a membership or returns 404 (another tenant's workspace looks the same as one that doesn't exist). Underneath, Postgres **row-level security**: the app connects as `vap_app`, which only sees rows of the workspace set for the current transaction. A query that forgets its `WHERE workspace_id` still can't leak. Tests check both layers. |
+
+## Virtual Employees (phase 3)
+
+The flow: describe the business → create an employee from a role → test it
+in the browser → publish → dial its extension.
+
+| Piece | How |
+|---|---|
+| Business profile | Hours (split shifts), services (duration, price, bookable), booking rules, policies, FAQs. Shared by every employee of the workspace. Sample profiles for four industries. |
+| Roles | Five templates, each a complete default config: persona (name, voice, tone, greeting), skills (answer questions, booking, messages, transfer, lead capture), rules (never / always / escalate, after-hours behaviour, call length) and model. Validated by Pydantic on the API and typed end to end in the UI. |
+| Prompt compiler | Pure and deterministic: config + profile → system prompt, greeting and tool schemas. Snapshot-tested per role. Per-call facts (date, caller ID, open or closed now, the next 14 days) are appended at call time, so a published prompt never goes stale. |
+| Versions | Edits go to a draft. Publishing validates it against the profile (e.g. booking needs a bookable service) and freezes config, profile, compiled prompt and tools into an immutable version. Any version can be restored to the draft. The UI flags drafts and profile changes that aren't live yet. |
+| Extensions | Each employee gets one from `7000–7999`, globally unique; the dialplan has one pattern for all of them. |
+| Test calls | From the browser over WebRTC (Pipecat SmallWebRTC, 16/24 kHz), authorised by a short-lived HMAC token from the API. Draft or live version. Transcript, tool calls and latency stream in live over SSE (resumable with `Last-Event-ID`). |
+| Scheduling | Slot grid from opening hours, minimum notice, horizon and per-slot capacity; bookings serialised per workspace and day with a Postgres advisory lock; 6-character confirmation codes. |
+| Conversations | Every call (phone or test) with transcript, per-turn latency (STT, LLM first token, TTS first audio, total) and an audit of each tool call with its input and result. Messages, leads and appointments land in an inbox. |
+
+Tests run the real pipeline without keys: fake STT/LLM/TTS built on
+Pipecat's own base classes drive a full AudioSocket call through the voice
+server against Postgres (routing, greeting audio, turn records, hang-up).
+The Playwright suite builds an employee from scratch, publishes two
+versions, restores one, and places a browser test call with a synthetic
+microphone (it stops at "providers not configured" when no keys are set).
 
 ## Quick start
 
@@ -258,8 +290,9 @@ Register a softphone (Linphone, Zoiper):
 | domain / server | `<host LAN IP>:5070` |
 | transport | UDP |
 
-Then dial **7000** for the agent, **600** for an echo test, or **7001** for
-the agent-path echo test.
+Create and publish an employee in the web app, then dial its extension
+(the first one is **7000**). **600** is an Asterisk echo test and **601**
+echoes through the voice runtime.
 
 ## Development
 
@@ -288,16 +321,18 @@ module.
 ## Layout
 
 ```
-apps/web/            Next.js app (auth, onboarding, workspace shell, settings), Vitest + Playwright
-src/vap/api          FastAPI control plane: auth, workspaces, members, invitations, audit
-src/vap/core         settings-backed DB engines (RLS tenant sessions), Dragonfly client, UUIDv7
+apps/web/            Next.js app: auth, onboarding, employees (wizard, editor, test call,
+                     versions), business profile, conversations, inbox; Vitest + Playwright
+src/vap/api          FastAPI control plane: auth, workspaces, employees, profile, conversations
+src/vap/employees    profile + config models, role templates, presets, prompt compiler
+src/vap/scheduling   availability and booking against Postgres
+src/vap/voice        voice runtime: call setup, pipeline, tools, recorder, latency, server
+src/vap/core         DB engines (RLS tenant sessions), Dragonfly, event streams, tokens, UUIDv7
 src/vap/models       SQLAlchemy models
 migrations/          Alembic migrations, incl. RLS policies
 asterisk/            Dockerfile, config templates (pjsip, dialplan, rtp, ari), trunk template
 src/vap/audiosocket  AudioSocket protocol + Pipecat transport
-src/vap/agent        pipeline, tools, prompt, providers, latency observer, server
-src/vap/clinic       fictional clinic scheduling (the tools' backend)
 src/vap/telephony    ARI client, loopback SIP calls from Python
 src/vap/bench        STT benchmark helpers (G.711, WER)
-scripts/             telephony_check, stt_bench, softphone_sim
+scripts/             telephony_check, stt_bench, softphone_sim, export_openapi
 ```

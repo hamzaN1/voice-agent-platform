@@ -10,10 +10,10 @@ from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.workers.runner import WorkerRunner
 
-from vap.agent.diagnostics import EchoProcessor
 from vap.audiosocket import protocol
 from vap.audiosocket.protocol import Kind
 from vap.audiosocket.transport import AudioSocketConnection, AudioSocketParams, AudioSocketTransport
+from vap.voice.diagnostics import EchoProcessor
 
 
 def tone(n_frames: int, rate: int = 8000, hz: float = 440.0) -> list[bytes]:

@@ -114,6 +114,15 @@ class TurnLatencyObserver(BaseObserver):
 
     # -- lifecycle -----------------------------------------------------------
     def start_greeting(self):
+        """(Re)start the greeting turn's clock, e.g. when the caller connects.
+
+        If the open turn hasn't produced anything yet it is reused, so the
+        greeting stays turn 0 however many times this is called before audio.
+        """
+        t = self._turn
+        if t and t.bot_started is None and not t.user_parts and not t.bot_parts:
+            t.speech_end = self._clock()
+            return
         self._turn = Turn(idx=self._next_idx, speech_end=self._clock())
         self._next_idx += 1
 

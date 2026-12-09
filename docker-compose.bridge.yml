@@ -22,11 +22,11 @@ services:
       - "127.0.0.1:${ARI_PORT:-8188}:${ARI_PORT:-8188}"
     environment:
       ARI_BIND: 0.0.0.0
-      AGENT_HOST: agent
+      AGENT_HOST: voice
       LOCAL_NET: 172.28.0.0/24
       EXTERNAL_IP: ${EXTERNAL_IP:?set EXTERNAL_IP in .env to this host's LAN IP for bridge mode}
 
-  agent:
+  voice:
     network_mode: !reset null
     networks: [vap]
     ports:
@@ -34,6 +34,50 @@ services:
     environment:
       AGENT_BIND: 0.0.0.0
       ARI_HOST: asterisk
+      DATABASE_URL: postgresql+asyncpg://vap:${POSTGRES_PASSWORD:-vap}@postgres:5432/vap
+      APP_DATABASE_URL: postgresql+asyncpg://vap_app:vap_app@postgres:5432/vap
+      REDIS_URL: redis://dragonfly:6379/0
+      QDRANT_URL: http://qdrant:6333
+
+  migrate:
+    network_mode: !reset null
+    networks: [vap]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://vap:${POSTGRES_PASSWORD:-vap}@postgres:5432/vap
+      APP_DATABASE_URL: postgresql+asyncpg://vap_app:vap_app@postgres:5432/vap
+      REDIS_URL: redis://dragonfly:6379/0
+      QDRANT_URL: http://qdrant:6333
+
+  api:
+    network_mode: !reset null
+    networks: [vap]
+    ports:
+      - "127.0.0.1:${API_PORT:-8700}:8700"
+    environment:
+      API_BIND: 0.0.0.0
+      DATABASE_URL: postgresql+asyncpg://vap:${POSTGRES_PASSWORD:-vap}@postgres:5432/vap
+      APP_DATABASE_URL: postgresql+asyncpg://vap_app:vap_app@postgres:5432/vap
+      REDIS_URL: redis://dragonfly:6379/0
+      QDRANT_URL: http://qdrant:6333
+
+  web:
+    network_mode: !reset null
+    networks: [vap]
+    build:
+      args:
+        API_ORIGIN: http://api:8700
+        VOICE_ORIGIN: http://voice:${AGENT_HTTP_PORT:-8701}
+    ports:
+      - "${WEB_PORT:-3070}:3070"
+    environment:
+      HOSTNAME: 0.0.0.0
+
+  postgres:
+    networks: [vap]
+  dragonfly:
+    networks: [vap]
+  qdrant:
+    networks: [vap]
 
 networks:
   vap:

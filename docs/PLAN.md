@@ -512,7 +512,7 @@ host and bridge networking with two-way audio verified, STT benchmark harness
 with local results. **Pending keys:** cloud STT WER rows, live call to the
 agent.
 
-### Phase 2: platform foundation
+### Phase 2: platform foundation (done)
 - Monorepo layout: `apps/web` and the `src/vap` reorganisation (`agent` →
   `voice`, `clinic` → `scheduling` generalized).
 - Compose: Postgres, Qdrant, Dragonfly (own ports), `api`, `worker`, `web`.
@@ -528,7 +528,7 @@ agent.
 **Done when:** two users in two workspaces can't see each other's anything,
 and CI is green.
 
-### Phase 3: Virtual Employees
+### Phase 3: Virtual Employees (done)
 - `EmployeeConfig`, role templates, industry presets, prompt compiler with
   snapshot tests.
 - Employee CRUD, draft editing, publish, versions list, diff and roll back.

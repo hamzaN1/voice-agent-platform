@@ -15,7 +15,7 @@ from pipecat.frames.frames import (
 )
 from pipecat.utils.text.base_text_aggregator import TextType
 
-from vap.agent.latency import TurnLatencyObserver
+from vap.voice.latency import TurnLatencyObserver
 
 
 class FakeClock:
@@ -101,3 +101,15 @@ def test_pause_without_transcript_does_not_open_turn():
     obs.handle(UserStoppedSpeakingFrame())
     obs.flush()
     assert out == []
+
+
+def test_start_greeting_again_keeps_turn_zero():
+    t = [0.0]
+    out = []
+    obs = TurnLatencyObserver(on_turn=out.append, clock=lambda: t[0])
+    t[0] = 5.0
+    obs.start_greeting()  # the pipeline calls this when the caller connects
+    t[0] = 5.4
+    obs.handle(BotStartedSpeakingFrame())
+    obs.flush()
+    assert out[0]["idx"] == 0 and out[0]["ttfa_ms"] == 400.0

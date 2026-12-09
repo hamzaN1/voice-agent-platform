@@ -1,7 +1,7 @@
 """Diagnostic pipeline: echo the caller's audio back through the agent.
 
-Dial 7001 to hear yourself via AudioSocket -> Pipecat -> AudioSocket. If 600
-(Asterisk's own echo) works but 7001 does not, the problem is between Asterisk
+Dial 601 to hear yourself via AudioSocket -> Pipecat -> AudioSocket. If 600
+(Asterisk's own echo) works but 601 does not, the problem is between Asterisk
 and the agent, not SIP/RTP.
 """
 

@@ -1,13 +1,13 @@
 """Verify two-way audio through the full telephony path, without a softphone.
 
     this script (caller) ─AudioSocket─► Asterisk ─SIP/RTP (ulaw, loopback)─► Asterisk
-        ─AudioSocket─► agent (echo pipeline, ext 7001) ─► back the same way
+        ─AudioSocket─► agent (echo pipeline, ext 601) ─► back the same way
 
-It originates a call over ARI from the ``sim-out`` PJSIP endpoint to 7001,
+It originates a call over ARI from the ``sim-out`` PJSIP endpoint to 601,
 plays a chirp, records what comes back, and reports the round-trip delay and
 similarity. Needs Asterisk (docker compose) and the agent running.
 
-    python scripts/telephony_check.py [--extension 7001]
+    python scripts/telephony_check.py [--extension 601]
     # via the test softphone (scripts/softphone_sim), e.g. Asterisk's echo on 600:
     python scripts/telephony_check.py --ari-port 8189 --endpoint PJSIP/600@pbx --context phone-out
 """
@@ -125,7 +125,7 @@ async def main(
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--extension", default="7001")
+    ap.add_argument("--extension", default="601")
     ap.add_argument("--port", type=int, default=9094, help="local AudioSocket listen port")
     ap.add_argument("--endpoint", default="", help="dial string (default PJSIP/<ext>@sim-out)")
     ap.add_argument("--context", default="sim-originate")

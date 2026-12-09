@@ -58,8 +58,9 @@ jobs:
           for i in $(seq 1 30); do docker exec ast asterisk -rx "core show uptime" >/dev/null 2>&1 && break; sleep 1; done
           docker exec ast asterisk -rx "module show like audiosocket" | grep -q "res_audiosocket.so"
           docker exec ast asterisk -rx "pjsip show endpoints" | grep -E "6001|6002|sim-in|sim-out"
-          docker exec ast asterisk -rx "dialplan show 7000@from-internal" | grep -q "Goto(agent,s,1)"
-          docker exec ast asterisk -rx "dialplan show s@agent" | grep -q "AudioSocket"
+          docker exec ast asterisk -rx "dialplan show 7000@from-internal" | grep -q "Goto(employee"
+          docker exec ast asterisk -rx "dialplan show employee" | grep -q "AudioSocket"
+          docker exec ast asterisk -rx "dialplan show transfer@employee" | grep -q "Dial(PJSIP"
       - name: Logs on failure
         if: failure()
         run: docker logs ast | tail -100
@@ -71,7 +72,7 @@ jobs:
       - name: Build agent image
         run: docker build -t vap-python:ci .
       - name: Import check
-        run: docker run --rm vap-python:ci python -c "import vap.agent.server, vap.audiosocket.transport"
+        run: docker run --rm vap-python:ci python -c "import vap.voice.server, vap.api.app, vap.audiosocket.transport"
 
   web:
     runs-on: ubuntu-latest
@@ -125,6 +126,7 @@ jobs:
         working-directory: apps/web
         env:
           API_ORIGIN: http://127.0.0.1:8702
+          VOICE_ORIGIN: http://127.0.0.1:8703
         run: |
           npm ci
           npx playwright install --with-deps chromium

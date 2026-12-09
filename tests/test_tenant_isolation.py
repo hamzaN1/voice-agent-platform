@@ -35,6 +35,24 @@ async def test_api_cross_tenant_access_is_404(make_client):
     ]:
         r = await b.request(method, path, json=body)
         assert r.status_code == 404, (method, path, r.status_code)
+    # Resources inside A's workspace: B gets 404 for A's ids even via B's own slug.
+    emp = (await a.post(f"/api/w/{sa}/employees", json={"role": "receptionist"})).json()
+    sb = wb["slug"]
+    for path in [
+        f"/api/w/{sa}/employees",
+        f"/api/w/{sa}/profile",
+        f"/api/w/{sa}/conversations",
+        f"/api/w/{sa}/appointments",
+        f"/api/w/{sb}/employees/{emp['id']}",
+        f"/api/w/{sb}/employees/{emp['id']}/versions",
+        f"/api/w/{sb}/employees/{emp['id']}/preview",
+    ]:
+        r = await b.get(path)
+        assert r.status_code == 404, (path, r.status_code)
+    r = await b.post(f"/api/w/{sb}/employees/{emp['id']}/test-call", json={})
+    assert r.status_code == 404
+    assert (await b.get(f"/api/w/{sb}/employees")).json() == []
+
     me = (await b.get("/api/auth/me")).json()
     assert [w["slug"] for w in me["workspaces"]] == [wb["slug"]]
     assert (await a.get(f"/api/w/{sa}")).json()["name"] == "Alpha Dental"

@@ -49,16 +49,18 @@ services:
       - ./data/recordings:/var/spool/asterisk/recording
     restart: unless-stopped
 
-  agent:
+  voice:
     build: .
     image: vap-python:dev
     network_mode: host
     env_file: .env
     environment:
       VAP_DATA_DIR: /app/data
-    command: ["vap-agent"]
+    command: ["vap-voice"]
     volumes:
       - ./data:/app/data
+    depends_on:
+      migrate: { condition: service_completed_successfully }
     restart: unless-stopped
 
   # ---- platform ---------------------------------------------------------------

@@ -16,4 +16,4 @@ COPY scripts ./scripts
 COPY alembic.ini ./
 COPY migrations ./migrations
 ENV VAP_DATA_DIR=/app/data
-CMD ["vap-agent"]
+CMD ["vap-voice"]

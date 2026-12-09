@@ -106,7 +106,7 @@ def load_refs() -> list[dict]:
 
 async def _through_asterisk(server, pcm8: np.ndarray) -> np.ndarray:
     """Send one clip over a real loopback call to the echo extension; return what came back."""
-    call = await server.place_call("7001")
+    call = await server.place_call("601")
     received = bytearray()
 
     async def collect():

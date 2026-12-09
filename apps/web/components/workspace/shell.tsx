@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronsUpDown, Home, LogOut, Plus, Settings, Users } from "lucide-react";
+import { Building2, Check, ChevronsUpDown, Home, Inbox, LogOut, MessagesSquare, Plus, Settings, Users } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
@@ -24,6 +24,9 @@ import { WorkspaceCtx } from "./context";
 const NAV = [
   { href: "", label: "Overview", icon: Home },
   { href: "/employees", label: "Employees", icon: Users },
+  { href: "/conversations", label: "Conversations", icon: MessagesSquare },
+  { href: "/inbox", label: "Inbox", icon: Inbox },
+  { href: "/business", label: "Business profile", icon: Building2 },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
