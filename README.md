@@ -13,8 +13,9 @@ Personal portfolio project. The businesses, people and phone numbers are fiction
 > **Status:** phases 1 (telephony core), 2 (platform foundation), 3
 > (Virtual Employees: builder, versioned publishing, config-driven voice
 > runtime, conversations), 4 (knowledge: website import, documents,
-> local embeddings, `search_knowledge`) and 5 (simulated callers, checks,
-> publish gate) are done. Measurements that need paid API keys
+> local embeddings, `search_knowledge`), 5 (simulated callers, checks,
+> publish gate) and 6 (post-call analysis, QA, recordings, webhooks,
+> dashboard) are done. Measurements that need paid API keys
 > (cloud STT accuracy, live-call latency) are marked as pending until keys
 > are added. The design and phase plan are in [docs/PLAN.md](docs/PLAN.md).
 
@@ -319,6 +320,25 @@ call setup, audio both ways and transcription.
 **Results pending API keys:** the starter suites' pass rates on Claude, and
 TTFA/barge-in over SIP with Deepgram, will be measured and tabled here.
 
+## Conversations and analytics (phase 6)
+
+| Piece | How |
+|---|---|
+| Recording | Optional per workspace (admins). The voice pipeline writes a **stereo WAV per call: caller on the left channel, employee on the right**, so each side can be reviewed or re-transcribed on its own. Served only to members of the workspace, with path confinement. Simulations are never recorded. |
+| Post-call analysis | Runs as a job when a call ends. **Always:** the promise check (the simulation detector applied to real calls: “you're booked” without a successful `book_appointment` is flagged). **With a Claude key:** summary, CRM note, intent, sentiment, the model's reading of the outcome, up to five labels, and a QA scorecard. Structured outputs fix the shape, and each verdict must quote evidence from the call. |
+| QA rubric | Editable per workspace (criteria and weights 1-5). Score = weighted share met (partly = half, n/a excluded). Criteria the model invents are dropped; ones it skips count as n/a. |
+| Dashboard | Conversations per day by outcome, booked count, reply time p50/p95 from per-turn TTFA (greeting excluded), QA average, unbacked promises, per-employee table, top intents and labels. Simulations are excluded unless asked for. |
+| Usage | This month: minutes and calls per channel, simulation runs, model analyses, messages and leads, knowledge size. |
+| Webhooks | `conversation.completed` (with analysis and transcript), `appointment.created`, `message.created`. One delivery row per endpoint and event, signed `X-VAP-Signature: t=…,v1=HMAC-SHA256(secret, "t.body")`. Retries at 30 s, 2 min, 10 min, 1 h and 6 h, with a per-minute sweeper as a safety net. Redelivery keeps the event id so receivers can de-duplicate. Secrets are Fernet-encrypted at rest and shown once. URLs go through the crawler's SSRF guard (public addresses only, IP pinned, no redirects, https). Simulated calls never fire webhooks, and the bookings and messages they create are removed after scoring. |
+| Regression from real calls | “Add to simulations” turns a conversation into a scripted scenario (the caller's own lines, expected outcome from what happened). |
+
+Analysis accuracy against simulation ground truth (did the model read the
+outcome the tools produced?) is measured by `scripts/analysis_eval.py`.
+**Results pending API keys.** Tested without keys: weighted scoring, rubric
+filtering, promise flags, webhook signing and verification, retries to
+give-up, redelivery, SSRF refusals, tenant isolation, and stereo recording in
+the real pipeline (fake STT/LLM/TTS).
+
 ## Quick start
 
 ```bash
@@ -380,6 +400,8 @@ src/vap/knowledge    SSRF-safe fetcher, crawler, parsers, chunker, embedders, Qd
                      profile extraction, sync jobs
 src/vap/worker.py    arq worker (knowledge syncs, profile drafts)
 src/vap/sims         scenarios, starter suites, promise check, text and SIP runners, run job
+src/vap/analytics    post-call analysis (QA, summary, labels), dashboard and usage queries
+src/vap/webhooks.py  signed deliveries with retries
 evals/knowledge      labelled retrieval set and results
 src/vap/voice        voice runtime: call setup, pipeline, tools, recorder, latency, server
 src/vap/core         DB engines (RLS tenant sessions), Dragonfly, event streams, tokens, UUIDv7
@@ -389,5 +411,6 @@ asterisk/            Dockerfile, config templates (pjsip, dialplan, rtp, ari), t
 src/vap/audiosocket  AudioSocket protocol + Pipecat transport
 src/vap/telephony    ARI client, loopback SIP calls from Python
 src/vap/bench        STT benchmark helpers (G.711, WER)
-scripts/             telephony_check, stt_bench, knowledge_eval, softphone_sim, export_openapi
+scripts/             telephony_check, stt_bench, knowledge_eval, analysis_eval, softphone_sim,
+                     export_openapi
 ```

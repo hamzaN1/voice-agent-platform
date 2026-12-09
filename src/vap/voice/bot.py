@@ -18,8 +18,10 @@ calls (WebRTC, 16 kHz in / 24 kHz out); only the transport and rates differ.
 from __future__ import annotations
 
 import time
+import wave
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 from loguru import logger
 from pipecat.audio.vad.silero import SileroVADAnalyzer
@@ -40,7 +42,7 @@ from pipecat.services.tts_service import TTSService
 from pipecat.transports.base_transport import BaseTransport
 from pipecat.workers.runner import WorkerRunner
 
-from vap.config import Settings
+from vap.config import Settings, get_settings
 from vap.employees.compiler import runtime_context
 from vap.scheduling.scheduler import Clock
 from vap.voice.latency import TurnLatencyObserver
@@ -85,6 +87,36 @@ def default_services(
         create_tts(settings, voice=setup.config.persona.voice, sample_rate=rates.out),
         label=llm_label(settings, llm_cfg.provider, llm_cfg.model or None),
     )
+
+
+def recording_path(setup: CallSetup) -> Path:
+    """Relative to RECORDINGS dir: <workspace>/<conversation>.wav"""
+    return Path(str(setup.workspace_id)) / f"{setup.conversation_id}.wav"
+
+
+def _recording_processor(setup: CallSetup, recorder: Recorder) -> FrameProcessor:
+    """Stereo WAV: caller on the left channel, the employee on the right, so
+    each side can be reviewed (and transcribed) on its own."""
+    from pipecat.processors.audio.audio_buffer_processor import AudioBufferProcessor
+
+    buf = AudioBufferProcessor(num_channels=2, auto_start_recording=True)
+    rel = recording_path(setup)
+
+    @buf.event_handler("on_audio_data")
+    async def _save(_buf, audio: bytes, sample_rate: int, num_channels: int):
+        if not audio:
+            return
+        path = get_settings().recordings_dir / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(num_channels)
+            w.setsampwidth(2)
+            w.setframerate(sample_rate)
+            w.writeframes(audio)
+        recorder.update(recording_path=str(rel))
+        logger.info(f"Conversation {setup.conversation_id}: recording saved ({len(audio)} bytes)")
+
+    return buf
 
 
 def system_prompt_for(setup: CallSetup, clock: Clock) -> str:
@@ -147,6 +179,7 @@ async def run_call(
 
     latency = TurnLatencyObserver(on_turn=on_turn)
 
+    recording = _recording_processor(setup, recorder) if setup.record else None
     pipeline = Pipeline(
         [
             transport.input(),
@@ -156,6 +189,7 @@ async def run_call(
             svc.llm,
             svc.tts,
             transport.output(),
+            *([recording] if recording else []),
             assistant_agg,
         ]
     )
@@ -213,6 +247,8 @@ async def run_call(
     finally:
         watchdog.cancel()
         latency.flush()
+        if recording:
+            await recording.stop_recording()  # no-op if End/Cancel already flushed it
         await recorder.finish(
             end_reason=state.ended_by or "unknown",
             outcome=state.outcome(),

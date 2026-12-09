@@ -273,8 +273,9 @@ async def test_text_run_books_for_real(make_client):
         assert conv.channel == "simulation" and conv.outcome == "booked"
         turns = (await s.execute(select(Turn).where(Turn.conversation_id == conv.id))).scalars()
         assert [t.idx for t in turns] == [0, 1, 2]
-        appt = (await s.execute(select(Appointment))).scalar_one()
-        assert appt.conversation_id == conv.id
+        # The booking really happened (tool result), then the simulation released the slot.
+        assert len(out.transcript.tool_calls[1]["result"]["confirmation_code"]) == 6
+        assert (await s.execute(select(Appointment))).first() is None
 
 
 @pytest.mark.db

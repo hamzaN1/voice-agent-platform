@@ -1,3 +1,4 @@
+from vap.models.analytics import ConversationAnalysis, Webhook, WebhookDelivery
 from vap.models.base import Base
 from vap.models.business import (
     BusinessProfileRow,
@@ -38,6 +39,9 @@ TENANT_TABLES = [
     "sim_scenarios",
     "sim_runs",
     "sim_results",
+    "conversation_analyses",
+    "webhooks",
+    "webhook_deliveries",
 ]
 
 __all__ = [
@@ -48,6 +52,7 @@ __all__ = [
     "BusinessProfileRow",
     "Contact",
     "Conversation",
+    "ConversationAnalysis",
     "Employee",
     "EmployeeStatus",
     "EmployeeVersion",
@@ -67,5 +72,7 @@ __all__ = [
     "TranscriptSegment",
     "Turn",
     "User",
+    "Webhook",
+    "WebhookDelivery",
     "Workspace",
 ]

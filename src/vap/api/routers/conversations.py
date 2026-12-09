@@ -35,6 +35,7 @@ class ConversationOut(ORM):
     end_reason: str | None
     outcome: str | None
     transfer_target: str | None
+    recording_path: str | None
     meta: dict[str, Any]
 
 

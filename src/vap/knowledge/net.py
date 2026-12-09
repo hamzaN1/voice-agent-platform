@@ -145,3 +145,18 @@ class SafeFetcher:
                     content=body,
                 )
         raise BlockedURL("Too many redirects")
+
+    async def post(self, url: str, content: bytes, headers: dict[str, str]) -> httpx.Response:
+        """POST to a checked, pinned address. Redirects are not followed (webhooks)."""
+        url, ip = await self.check(url)
+        parts = urlsplit(url)
+        ip_host = f"[{ip}]" if ":" in ip else ip
+        netloc = ip_host if parts.port is None else f"{ip_host}:{parts.port}"
+        pinned = urlunsplit((parts.scheme, netloc, parts.path, parts.query, ""))
+        ext = {"sni_hostname": parts.hostname or ""} if parts.scheme == "https" else {}
+        return await self.client.post(
+            pinned,
+            content=content,
+            headers={**headers, "Host": parts.netloc},
+            extensions=ext,
+        )

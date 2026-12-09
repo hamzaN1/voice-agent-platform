@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     voice_token_secret: str = "dev-voice-token-secret-change-me"
     # Fernet key for workspace secrets at rest (webhook secrets, trunk passwords).
     secrets_key: str = ""
+    # Development only: let webhooks target plain http (still public addresses only).
+    allow_http_webhooks: bool = False
 
     # Knowledge
     # fastembed = local BAAI/bge-small-en-v1.5 (CPU, no key); hash = lexical, for tests.

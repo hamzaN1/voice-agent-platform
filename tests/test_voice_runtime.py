@@ -2,6 +2,7 @@
 
 import asyncio
 import uuid
+import wave
 from datetime import datetime
 
 import httpx
@@ -139,7 +140,9 @@ async def test_booking_through_runtime(make_client):
 async def test_phone_call_end_to_end(make_client):
     from fakes import FakeServices
 
-    _c, _base, ws_id, emp = await _published_employee(make_client)
+    c, base, ws_id, emp = await _published_employee(make_client)
+    r = await c.put(f"{base}/recording-settings", json={"enabled": True, "announce": False})
+    assert r.status_code == 200
     fakes = FakeServices()
     server = VoiceServer(get_settings(), services=fakes)
     http = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.api), base_url="http://v")
@@ -190,6 +193,18 @@ async def test_phone_call_end_to_end(make_client):
         )
     assert turns and turns[0].idx == 0 and turns[0].ttfa_ms is not None
     assert (await http.get("/asterisk/call-next", params={"uuid": conv_id})).text == "hangup"
+
+    # Recorded in stereo (caller left, employee right), served to the workspace only.
+    assert conv.recording_path == f"{ws_id}/{conv_id}.wav"
+    path = get_settings().recordings_dir / conv.recording_path
+    with wave.open(str(path)) as w:
+        assert w.getnchannels() == 2 and w.getnframes() > 0
+    r = await c.get(f"{base}/conversations/{conv_id}/recording")
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"
+
+    # Analysed after the call: no model key here, so only the deterministic checks ran.
+    analysis = (await c.get(f"{base}/conversations/{conv_id}/analysis")).json()
+    assert analysis["status"] in ("done", "partial") and analysis["unbacked_promises"] == 0
     tcp.close()
     await http.aclose()
 

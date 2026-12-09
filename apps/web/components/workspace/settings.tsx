@@ -18,6 +18,7 @@ import { allTimezones, INDUSTRIES } from "@/lib/constants";
 import { atLeast, keys, toastError, useMe, type Role } from "@/lib/queries";
 import { formatDateTime } from "@/lib/utils";
 import { useCurrentWorkspace } from "./context";
+import { CallSettings, UsageView, WebhookSettings } from "./settings-calls";
 import { PageHeader } from "./shell";
 
 const ROLES: { value: Role; label: string; help: string }[] = [
@@ -32,11 +33,14 @@ export function SettingsView() {
   const isAdmin = atLeast(ws.role, "admin");
   return (
     <>
-      <PageHeader title="Settings" description="Workspace details, members and activity." />
+      <PageHeader title="Settings" description="Workspace details, members, calls, integrations and usage." />
       <Tabs defaultValue="general">
         <TabsList className="mb-6">
           <TabsTrigger value="general">General</TabsTrigger>
           <TabsTrigger value="members">Members</TabsTrigger>
+          <TabsTrigger value="calls">Calls</TabsTrigger>
+          {isAdmin && <TabsTrigger value="webhooks">Webhooks</TabsTrigger>}
+          <TabsTrigger value="usage">Usage</TabsTrigger>
           {isAdmin && <TabsTrigger value="activity">Activity</TabsTrigger>}
         </TabsList>
         <TabsContent value="general">
@@ -44,6 +48,17 @@ export function SettingsView() {
         </TabsContent>
         <TabsContent value="members">
           <Members />
+        </TabsContent>
+        <TabsContent value="calls">
+          <CallSettings />
+        </TabsContent>
+        {isAdmin && (
+          <TabsContent value="webhooks">
+            <WebhookSettings />
+          </TabsContent>
+        )}
+        <TabsContent value="usage">
+          <UsageView />
         </TabsContent>
         {isAdmin && (
           <TabsContent value="activity">

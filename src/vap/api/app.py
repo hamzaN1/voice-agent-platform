@@ -7,7 +7,15 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI
 
-from vap.api.routers import auth, conversations, employees, knowledge, sims, workspaces
+from vap.api.routers import (
+    analytics,
+    auth,
+    conversations,
+    employees,
+    knowledge,
+    sims,
+    workspaces,
+)
 from vap.config import get_settings
 from vap.core.db import dispose
 
@@ -35,6 +43,7 @@ def create_app() -> FastAPI:
         conversations.router,
         knowledge.router,
         sims.router,
+        analytics.router,
     ):
         app.include_router(r, prefix="/api")
 

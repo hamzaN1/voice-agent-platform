@@ -102,6 +102,16 @@ class Recorder:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(self._task, timeout=10)
         await self._emit({"type": "ended", **_jsonable(fields)})
+        try:  # summary, labels, QA, promise check; then the conversation.completed webhook
+            from vap.core.jobs import enqueue
+
+            await enqueue(
+                "analyze_conversation",
+                workspace_id=str(self.workspace_id),
+                conversation_id=str(self.conversation_id),
+            )
+        except Exception:
+            logger.exception(f"Couldn't queue analysis of {self.conversation_id}")
 
 
 def _jsonable(d: dict[str, Any]) -> dict[str, Any]:

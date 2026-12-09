@@ -2,12 +2,12 @@
 
 import { ArrowRight, CheckCircle2, Circle } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useConversations, useEmployees, useMessages, useProfile } from "@/lib/employees";
 import { cn } from "@/lib/utils";
 import { useCurrentWorkspace } from "./context";
+import { DashboardSection } from "./dashboard";
 import { PageHeader } from "./shell";
 
 export function Overview() {
@@ -42,20 +42,15 @@ export function Overview() {
   const remaining = steps.filter((s) => !s.done).length;
   const ready = profile.data && employees.data && convs.data;
 
-  // Fixed when the page opens (render must stay pure).
-  const [weekAgo] = useState(() => Date.now() - 7 * 24 * 3600 * 1000);
-  const recent = calls.filter((c) => Date.parse(c.started_at) > weekAgo && c.channel === "phone");
   const stats = [
     { label: "Live employees", value: emps.filter((e) => e.status === "live").length },
-    { label: "Phone calls, last 7 days", value: recent.length },
-    { label: "Appointments booked, last 7 days", value: recent.filter((c) => c.outcome === "booked").length },
-    { label: "Open messages", value: (messages.data ?? []).filter((m) => m.status === "new").length },
+    { label: "Open messages and leads", value: (messages.data ?? []).filter((m) => m.status === "new").length },
   ];
 
   return (
     <>
       <PageHeader title={ws.name} description="What your virtual employees are up to." />
-      <dl className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <dl className="mb-6 grid grid-cols-2 gap-3">
         {stats.map((s) => (
           <div key={s.label} className="rounded-xl border bg-card p-4">
             <dt className="text-xs text-muted-foreground">{s.label}</dt>
@@ -114,6 +109,9 @@ export function Overview() {
           </CardContent>
         </Card>
       )}
+      <div className="mt-8">
+        <DashboardSection />
+      </div>
     </>
   );
 }

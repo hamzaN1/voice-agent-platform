@@ -75,6 +75,21 @@ class ToolRuntime:
             self.recorder.tool_call(name, args or {}, result, ok, ms)
         return result
 
+    async def _notify(self, event: str, data: dict[str, Any]) -> None:
+        if self.setup.channel == "simulation":  # tests don't reach the customer's systems
+            return
+        from vap.webhooks import safe_emit
+
+        await safe_emit(
+            self.setup.workspace_id,
+            event,
+            {
+                **data,
+                "conversation_id": str(self.setup.conversation_id),
+                "employee_id": str(self.setup.employee_id),
+            },
+        )
+
     def _scheduler(self, session) -> Scheduler:
         booking = self.setup.config.skill("booking")
         return Scheduler(
@@ -109,6 +124,7 @@ class ToolRuntime:
                 contact_id=await self._remember_contact(s, phone, name),
             )
         self.state.outcomes.append("booked")
+        await self._notify("appointment.created", {"appointment": res})
         return res
 
     async def _find_appointments(self, phone: str):
@@ -180,6 +196,7 @@ class ToolRuntime:
             s.add(m)
             await s.flush()
         self.state.outcomes.append("message")
+        await self._notify("message.created", {"message": _message_dict(m)})
         return {"ok": True, "message_id": str(m.id)[-6:], "urgent": urgent}
 
     async def _save_lead(self, summary: str = "", **fields: str):
@@ -202,6 +219,7 @@ class ToolRuntime:
             s.add(m)
             await s.flush()
         self.state.outcomes.append("lead")
+        await self._notify("message.created", {"message": _message_dict(m)})
         return {"ok": True}
 
     # -- call control ---------------------------------------------------------------
@@ -225,6 +243,18 @@ class ToolRuntime:
     async def _end_call(self):
         self.state.ended_by = self.state.ended_by or "agent"
         return {"ok": True}
+
+
+def _message_dict(m: Message) -> dict[str, Any]:
+    return {
+        "id": str(m.id),
+        "kind": m.kind,
+        "name": m.name,
+        "phone": m.phone,
+        "body": m.body,
+        "urgent": m.urgent,
+        "data": m.data or {},
+    }
 
 
 def tools_schema(specs: list[ToolSpec]) -> ToolsSchema:

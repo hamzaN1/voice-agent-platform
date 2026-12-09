@@ -55,6 +55,19 @@ class _LoggingRuntime(ToolRuntime):
         return result
 
 
+async def _discard_side_effects(setup: CallSetup) -> None:
+    """A simulated booking mustn't take a real slot, and simulated messages don't
+    belong in the inbox. The tool log keeps what happened."""
+    from sqlalchemy import delete
+
+    from vap.core.db import tenant_session
+    from vap.models import Appointment, Message
+
+    async with tenant_session(workspace_id=setup.workspace_id) as s:
+        for model in (Appointment, Message):
+            await s.execute(delete(model).where(model.conversation_id == setup.conversation_id))
+
+
 async def run_text(
     setup: CallSetup,
     scenario: Scenario,
@@ -124,6 +137,7 @@ async def run_text(
             transfer_target=state.transfer_to,
         )
 
+    await _discard_side_effects(setup)
     t = Transcript(
         agent_lines=agent_lines,
         caller_lines=caller_lines,

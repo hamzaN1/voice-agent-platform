@@ -11,6 +11,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,8 @@ os.environ.setdefault("EMBEDDER", "hash")
 os.environ.setdefault("QDRANT_COLLECTION", "knowledge_test")
 os.environ.setdefault("JOBS_MODE", "sync")
 os.environ.setdefault("ANTHROPIC_API_KEY", "")
+# Recordings and other files go to a scratch directory, not the repo's data/.
+os.environ.setdefault("VAP_DATA_DIR", tempfile.mkdtemp(prefix="vap-test-"))
 
 ROOT = Path(__file__).resolve().parents[1]
 

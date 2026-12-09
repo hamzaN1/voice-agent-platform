@@ -52,6 +52,9 @@ class CallSetup:
     contact_id: uuid.UUID | None = None
     contact_name: str | None = None
     meta: dict = field(default_factory=dict)
+    # Workspace settings read at call start (not cached, so changes apply at once).
+    record: bool = False
+    announce_recording: bool = False
 
     @property
     def tz(self) -> ZoneInfo:
@@ -203,6 +206,12 @@ async def start_conversation(
                 s.add(contact)
                 await s.flush()
             setup.contact_id, setup.contact_name = contact.id, contact.name
+        ws_settings = (
+            await s.execute(select(Workspace.settings).where(Workspace.id == setup.workspace_id))
+        ).scalar_one_or_none() or {}
+        rec = ws_settings.get("recording") or {}
+        setup.record = bool(rec.get("enabled")) and setup.channel != "simulation"
+        setup.announce_recording = setup.record and bool(rec.get("announce", True))
         conv = Conversation(
             workspace_id=setup.workspace_id,
             employee_id=setup.employee_id,

@@ -568,7 +568,7 @@ and tool wiring without keys.
   than warns) until a run passes on the exact draft. TTFA is a reported
   metric, not a pass/fail check. Results tables wait for API keys.
 
-### Phase 6: conversations and analytics
+### Phase 6: conversations and analytics (done)
 - Recording per leg, post-call transcript, summary, CRM note, labels, QA
   scorecard against an editable rubric, promise check.
 - Conversations list and detail (player + synced transcript + latency +
@@ -577,6 +577,9 @@ and tool wiring without keys.
   `message.created`) with signing and retries.
 - Analytics accuracy measured against simulation ground truth (README
   table).
+- As built: recordings are stereo WAVs from the voice pipeline (caller and
+  employee channels) rather than Asterisk MixMonitor legs, so browser test
+  calls get them too. The accuracy table waits for API keys.
 
 ### Phase 7: telephony features
 - Transfer with no-answer fallback, DTMF to a person, recording settings and

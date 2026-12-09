@@ -25,6 +25,7 @@ import {
   type Conversation,
 } from "@/lib/employees";
 import { cn, formatDateTime } from "@/lib/utils";
+import { Recording, Review } from "./review";
 
 const END_REASON: Record<string, string> = {
   caller: "Caller hung up",
@@ -190,6 +191,8 @@ export function ConversationDetailView() {
           hint={c.transfer_target ? `to ${c.transfer_target}` : undefined}
         />
       </dl>
+      <Recording c={c} />
+      <Review c={c} />
       <Tabs defaultValue="transcript">
         <TabsList className="mb-4">
           <TabsTrigger value="transcript">Transcript</TabsTrigger>

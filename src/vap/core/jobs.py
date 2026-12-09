@@ -32,16 +32,21 @@ async def _arq_pool():
     return _pool
 
 
-async def enqueue(name: str, **kwargs: Any) -> None:
+async def enqueue(name: str, defer: float | None = None, **kwargs: Any) -> None:
+    """Run job `name` now or after `defer` seconds. In sync mode (tests) deferred
+    jobs are not run: tests drive retries explicitly."""
     _load()
     fn = REGISTRY[name]
     mode = get_settings().jobs_mode
     if mode == "sync":
-        await fn(**kwargs)
+        if not defer:
+            await fn(**kwargs)
     elif mode == "inline":
 
         async def run():
             try:
+                if defer:
+                    await asyncio.sleep(defer)
                 await fn(**kwargs)
             except Exception:
                 logger.exception(f"Job {name} failed")
@@ -50,10 +55,17 @@ async def enqueue(name: str, **kwargs: Any) -> None:
         _tasks.add(t)
         t.add_done_callback(_tasks.discard)
     else:
-        await (await _arq_pool()).enqueue_job(name, **kwargs)
+        from datetime import timedelta
+
+        pool = await _arq_pool()
+        await pool.enqueue_job(
+            name, _defer_by=timedelta(seconds=defer) if defer else None, **kwargs
+        )
 
 
 def _load() -> None:
     """Import modules that define jobs (registration happens at import)."""
+    import vap.analytics.service
     import vap.knowledge.service
-    import vap.sims.service  # noqa: F401
+    import vap.sims.service
+    import vap.webhooks  # noqa: F401
