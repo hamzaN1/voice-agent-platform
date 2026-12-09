@@ -23,7 +23,7 @@ services:
     restart: unless-stopped
 
   qdrant:
-    image: qdrant/qdrant:v1.15.5
+    image: qdrant/qdrant:v1.20.0
     ports:
       - "127.0.0.1:${QDRANT_PORT:-6343}:6333"
       - "127.0.0.1:${QDRANT_GRPC_PORT:-6344}:6334"
@@ -78,9 +78,28 @@ services:
     network_mode: host
     env_file: .env
     command: ["vap-api"]
+    environment:
+      VAP_DATA_DIR: /app/data
+    volumes:
+      - ./data:/app/data
     depends_on:
       migrate: { condition: service_completed_successfully }
       dragonfly: { condition: service_started }
+    restart: unless-stopped
+
+  worker:
+    image: vap-python:dev
+    network_mode: host
+    env_file: .env
+    command: ["vap-worker"]
+    environment:
+      VAP_DATA_DIR: /app/data
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      dragonfly: { condition: service_started }
+      qdrant: { condition: service_started }
     restart: unless-stopped
 
   web:

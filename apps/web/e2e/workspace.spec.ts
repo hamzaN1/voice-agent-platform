@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createWorkspace, signUp, uniqueEmail } from "./helpers";
+import { createWorkspace, goto, signUp, uniqueEmail } from "./helpers";
 
 test("sign up, create a workspace, rename it, invite a teammate", async ({ page }) => {
   await page.goto("/w/anything");
@@ -34,7 +34,7 @@ test("an invited teammate joins with the link", async ({ browser }) => {
   const owner = await (await browser.newContext()).newPage();
   await signUp(owner, "Olive", uniqueEmail("olive"));
   await createWorkspace(owner, "Sunset Salon");
-  await owner.goto(owner.url() + "/settings");
+  await goto(owner, owner.url() + "/settings");
   await owner.getByRole("tab", { name: "Members" }).click();
   await owner.getByRole("button", { name: "Invite" }).click();
   const email = uniqueEmail("pat");
@@ -44,7 +44,7 @@ test("an invited teammate joins with the link", async ({ browser }) => {
   const link = new URL(await owner.getByRole("textbox", { name: "Invitation link", exact: true }).inputValue());
 
   const guest = await (await browser.newContext()).newPage();
-  await guest.goto(link.pathname);
+  await goto(guest, link.pathname);
   await expect(guest.getByText("Join Sunset Salon")).toBeVisible();
   await guest.getByRole("link", { name: "Create an account to join" }).click();
   await guest.getByRole("textbox", { name: "Your name", exact: true }).fill("Pat");

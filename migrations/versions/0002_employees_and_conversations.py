@@ -9,12 +9,25 @@ from alembic import op
 from migrations.rls import drop_tenant_policy, grant_app_role, tenant_policy
 from sqlalchemy.dialects import postgresql
 
-from vap.models import TENANT_TABLES
-
 revision = "0002"
 down_revision = "0001"
 branch_labels = None
 depends_on = None
+
+# Frozen here: migrations must not follow later changes to the models.
+TENANT_TABLES = [
+    "business_profiles",
+    "employees",
+    "employee_versions",
+    "phone_endpoints",
+    "contacts",
+    "conversations",
+    "turns",
+    "transcript_segments",
+    "tool_calls",
+    "appointments",
+    "messages",
+]
 
 
 def upgrade() -> None:

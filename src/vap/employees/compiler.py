@@ -141,14 +141,43 @@ def compile_employee(
             ]
         )
     )
+    knowledge = config.skill("knowledge")
     sections.append(
-        "Business facts (the only facts you may state; if something isn't here, say you "
-        "don't know and offer to take a message or find someone who does):\n"
+        (
+            "Business facts (state only these, plus what search_knowledge returns; if "
+            "neither has the answer, say you don't know and offer to take a message or "
+            "find someone who does):\n"
+            if knowledge
+            else "Business facts (the only facts you may state; if something isn't here, say "
+            "you don't know and offer to take a message or find someone who does):\n"
+        )
         + _facts(profile, business_name)
     )
 
     tools: list[ToolSpec] = []
     abilities: list[str] = []
+
+    if knowledge:
+        abilities.append(
+            "Looking things up:\n"
+            + _bullets(
+                [
+                    "For questions the business facts don't answer (details about a service, "
+                    "preparation, insurance, products and so on), call search_knowledge with a "
+                    "short query before answering.",
+                    "Answer only from what it returns, in your own words. If nothing relevant "
+                    "comes back, say you don't know.",
+                ]
+            )
+        )
+        tools.append(
+            ToolSpec(
+                "search_knowledge",
+                "Search the business's knowledge base (website pages, documents).",
+                {"query": {"type": "string", "description": "A few words, e.g. 'whitening price'"}},
+                ["query"],
+            )
+        )
 
     booking = config.skill("booking")
     services = _booking_services(config, profile) if booking else []

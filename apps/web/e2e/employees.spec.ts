@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createWorkspace, signUp, uniqueEmail } from "./helpers";
+import { createWorkspace, goto, signUp, uniqueEmail } from "./helpers";
 
 test("build an employee: profile, wizard, publish, versions, test call", async ({ page }) => {
   await signUp(page, "Dana", uniqueEmail("dana"));
@@ -18,7 +18,7 @@ test("build an employee: profile, wizard, publish, versions, test call", async (
   await expect(page.getByText("Business profile saved")).toBeVisible();
 
   // Wizard: role -> persona -> skills -> rules -> review -> create.
-  await page.goto(`/w/${slug}/employees`);
+  await goto(page, `/w/${slug}/employees`);
   await page.getByRole("link", { name: "New employee" }).first().click();
   await page.getByRole("button", { name: /Appointment Setter/ }).click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("Sam");

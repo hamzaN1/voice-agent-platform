@@ -545,7 +545,7 @@ and CI is green.
 own persona and skills. A pipeline test with fake services proves routing
 and tool wiring without keys.
 
-### Phase 4: knowledge and AI-assisted setup
+### Phase 4: knowledge and AI-assisted setup (done)
 - Website crawl + extraction into a business profile draft with citations;
   review UI.
 - File and text sources; chunking, fastembed, Qdrant indexing with tenant

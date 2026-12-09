@@ -10,9 +10,10 @@ TTS), and every call gets a per-turn latency trace.
 
 Personal portfolio project. The businesses, people and phone numbers are fictional.
 
-> **Status:** phases 1 (telephony core), 2 (platform foundation) and 3
+> **Status:** phases 1 (telephony core), 2 (platform foundation), 3
 > (Virtual Employees: builder, versioned publishing, config-driven voice
-> runtime, conversations) are done. Measurements that need paid API keys
+> runtime, conversations) and 4 (knowledge: website import, documents,
+> local embeddings, `search_knowledge`) are done. Measurements that need paid API keys
 > (cloud STT accuracy, live-call latency) are marked as pending until keys
 > are added. The design and phase plan are in [docs/PLAN.md](docs/PLAN.md).
 
@@ -269,6 +270,29 @@ The Playwright suite builds an employee from scratch, publishes two
 versions, restores one, and places a browser test call with a synthetic
 microphone (it stops at "providers not configured" when no keys are set).
 
+## Knowledge and website import (phase 4)
+
+| Piece | How |
+|---|---|
+| Sources | A website (up to 30 pages, depth 3, same site, `robots.txt` respected, duplicate pages dropped by content hash), pasted text, or a file (PDF, Markdown, text, HTML, CSV; 5 MB). Main-content extraction with trafilatura, so menus and footers don't pollute answers. |
+| SSRF guard | Every hop (redirects and `robots.txt` included) is resolved and refused if any address is private, loopback, link-local, CGNAT, multicast or reserved, IPv4-mapped IPv6 included. The connection is then pinned to the checked IP (Host header and TLS SNI keep the name, so certificates still verify), which closes the DNS-rebinding window. Tested with decimal/hex IP tricks, redirects to internal hosts and mixed DNS answers. |
+| Index | ~400-token chunks split on headings with overlap → local `BAAI/bge-small-en-v1.5` (fastembed, CPU, no API key) → Qdrant. The collection uses Qdrant's tenant-aware payload index; the only search function requires a workspace id, so cross-tenant search isn't expressible. Resyncs only re-embed pages whose content changed, and a failed resync keeps the last good index. |
+| In calls | Employees with the "Answer questions" skill get a `search_knowledge` tool and are told to answer only from what it returns. The profile (hours, services) stays in the prompt, since it's needed on almost every call. |
+| Website → profile | Claude (structured outputs) reads the crawled pages and drafts a business profile. It cites page *numbers*, mapped back to crawled URLs, so a citation can't point anywhere that wasn't read. The draft is re-validated (bad times, overlapping hours, duplicates dropped) and the owner applies it section by section. Onboarding takes a website and starts this immediately. Without an API key the draft step says so and everything else still works. |
+| Jobs | arq worker on Dragonfly (`worker` service). Tests run jobs inline. |
+
+Retrieval quality, measured on a labelled set of 30 caller-style questions over 12
+clinic documents ([evals/knowledge](evals/knowledge/RESULTS.md)):
+
+| Embedder | Recall@1 | Recall@3 | Recall@5 | MRR | Search p50 |
+|---|---|---|---|---|---|
+| lexical hash (baseline) | 0.33 | 0.50 | 0.67 | 0.47 | 3 ms |
+| bge-small-en-v1.5 (local, CPU) | 0.83 | 0.93 | 1.00 | 0.90 | 8 ms |
+
+The profile extraction is tested against a saved fixture site with a fake model
+(validation, citation mapping, section merge). Its accuracy on real sites needs
+an API key and hasn't been measured yet.
+
 ## Quick start
 
 ```bash
@@ -326,6 +350,10 @@ apps/web/            Next.js app: auth, onboarding, employees (wizard, editor, t
 src/vap/api          FastAPI control plane: auth, workspaces, employees, profile, conversations
 src/vap/employees    profile + config models, role templates, presets, prompt compiler
 src/vap/scheduling   availability and booking against Postgres
+src/vap/knowledge    SSRF-safe fetcher, crawler, parsers, chunker, embedders, Qdrant index,
+                     profile extraction, sync jobs
+src/vap/worker.py    arq worker (knowledge syncs, profile drafts)
+evals/knowledge      labelled retrieval set and results
 src/vap/voice        voice runtime: call setup, pipeline, tools, recorder, latency, server
 src/vap/core         DB engines (RLS tenant sessions), Dragonfly, event streams, tokens, UUIDv7
 src/vap/models       SQLAlchemy models
@@ -334,5 +362,5 @@ asterisk/            Dockerfile, config templates (pjsip, dialplan, rtp, ari), t
 src/vap/audiosocket  AudioSocket protocol + Pipecat transport
 src/vap/telephony    ARI client, loopback SIP calls from Python
 src/vap/bench        STT benchmark helpers (G.711, WER)
-scripts/             telephony_check, stt_bench, softphone_sim, export_openapi
+scripts/             telephony_check, stt_bench, knowledge_eval, softphone_sim, export_openapi
 ```

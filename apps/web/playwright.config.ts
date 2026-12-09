@@ -12,7 +12,9 @@ const python = process.env.PYTHON ?? path.resolve(__dirname, "../../.venv/bin/py
 
 export default defineConfig({
   testDir: "./e2e",
-  timeout: 60_000,
+  timeout: 90_000,
+  // `next dev` compiles each route on first visit, which can take several seconds.
+  expect: { timeout: process.env.CI ? 10_000 : 20_000 },
   fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
@@ -38,7 +40,13 @@ export default defineConfig({
           command: `${python} -m uvicorn vap.api.app:app --port ${API_PORT}`,
           cwd: "../..",
           url: `http://127.0.0.1:${API_PORT}/api/health`,
-          env: { SIGNUP_LIMIT_PER_HOUR: "1000" },
+          env: {
+            SIGNUP_LIMIT_PER_HOUR: "1000",
+            // Knowledge jobs run in the API process; lexical embedder (no model download).
+            JOBS_MODE: "inline",
+            EMBEDDER: "hash",
+            QDRANT_COLLECTION: "knowledge_e2e",
+          },
           reuseExistingServer: !process.env.CI,
         },
         {

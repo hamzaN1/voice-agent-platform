@@ -48,6 +48,15 @@ services:
       REDIS_URL: redis://dragonfly:6379/0
       QDRANT_URL: http://qdrant:6333
 
+  worker:
+    network_mode: !reset null
+    networks: [vap]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://vap:${POSTGRES_PASSWORD:-vap}@postgres:5432/vap
+      APP_DATABASE_URL: postgresql+asyncpg://vap_app:vap_app@postgres:5432/vap
+      REDIS_URL: redis://dragonfly:6379/0
+      QDRANT_URL: http://qdrant:6333
+
   api:
     network_mode: !reset null
     networks: [vap]

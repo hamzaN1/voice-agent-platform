@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI
 
-from vap.api.routers import auth, conversations, employees, workspaces
+from vap.api.routers import auth, conversations, employees, knowledge, workspaces
 from vap.config import get_settings
 from vap.core.db import dispose
 
@@ -28,7 +28,13 @@ def create_app() -> FastAPI:
         docs_url="/api/docs",
         redoc_url=None,
     )
-    for r in (auth.router, workspaces.router, employees.router, conversations.router):
+    for r in (
+        auth.router,
+        workspaces.router,
+        employees.router,
+        conversations.router,
+        knowledge.router,
+    ):
         app.include_router(r, prefix="/api")
 
     @app.get("/api/health", tags=["meta"])

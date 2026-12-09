@@ -68,6 +68,20 @@ class Settings(BaseSettings):
     # Fernet key for workspace secrets at rest (webhook secrets, trunk passwords).
     secrets_key: str = ""
 
+    # Knowledge
+    # fastembed = local BAAI/bge-small-en-v1.5 (CPU, no key); hash = lexical, for tests.
+    embedder: str = "fastembed"
+    qdrant_collection: str = "knowledge"
+    crawl_max_pages: int = 30
+    crawl_max_depth: int = 3
+    crawl_limit_per_hour: int = 10
+    # Model for offline analysis: profile extraction, call summaries, simulated callers.
+    analysis_model: str = "claude-opus-5-5"
+
+    # Background jobs: arq (worker process) | inline (task in the API process) |
+    # sync (awaited in the request; tests).
+    jobs_mode: str = "arq"
+
     @property
     def db_path(self) -> Path:
         return self.vap_data_dir / "vap.db"
@@ -75,6 +89,10 @@ class Settings(BaseSettings):
     @property
     def recordings_dir(self) -> Path:
         return self.vap_data_dir / "recordings"
+
+    @property
+    def models_dir(self) -> Path:
+        return self.vap_data_dir / "models"
 
 
 @lru_cache

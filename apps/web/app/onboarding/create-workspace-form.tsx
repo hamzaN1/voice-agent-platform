@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { use, useId, useState } from "react";
 import { browser } from "react-dom";
 import { useForm } from "react-hook-form";
+import { toast } from "sonner";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,6 +20,7 @@ const schema = z.object({
   name: z.string().trim().min(1, "Enter your business name").max(120),
   industry: z.string(),
   timezone: z.string(),
+  website: z.string().trim().max(300),
 });
 type Values = z.infer<typeof schema>;
 
@@ -32,14 +34,30 @@ export function CreateWorkspaceForm() {
   const [zones] = useState(allTimezones);
   const form = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { name: "", industry: "dental", timezone: browserTimezone() },
+    defaultValues: { name: "", industry: "dental", timezone: browserTimezone(), website: "" },
   });
   const { errors, isSubmitting } = form.formState;
 
   async function onSubmit(v: Values) {
     try {
-      const ws = await unwrap(api.POST("/api/workspaces", { body: v }));
+      const { website, ...body } = v;
+      const ws = await unwrap(api.POST("/api/workspaces", { body }));
       await qc.invalidateQueries({ queryKey: keys.me });
+      if (website) {
+        // Read the site and draft the profile; the business page shows progress.
+        try {
+          await unwrap(
+            api.POST("/api/w/{slug}/knowledge/sources", {
+              params: { path: { slug: ws.slug } },
+              body: { kind: "website", url: website, draft_profile: true },
+            }),
+          );
+          router.push(`/w/${ws.slug}/business`);
+          return;
+        } catch (e) {
+          toast.error(`Couldn't read ${website}: ${e instanceof Error ? e.message : "unknown error"}`);
+        }
+      }
       router.push(`/w/${ws.slug}`);
     } catch (e) {
       form.setError("root", { message: e instanceof Error ? e.message : "Something went wrong" });
@@ -80,6 +98,13 @@ export function CreateWorkspaceForm() {
               </NativeSelect>
             </Field>
           </div>
+          <Field
+            label="Website (optional)"
+            htmlFor={`${uid}-website`}
+            hint="We'll read it and draft your hours, services and FAQs for you to review."
+          >
+            <Input id={`${uid}-website`} placeholder="www.example.com" {...form.register("website")} />
+          </Field>
           {errors.root && (
             <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
               {errors.root.message}

@@ -18,7 +18,7 @@ jobs:
         image: docker.dragonflydb.io/dragonflydb/dragonfly:v1.27.1
         ports: ["6389:6379"]
       qdrant:
-        image: qdrant/qdrant:v1.15.5
+        image: qdrant/qdrant:v1.20.0
         ports: ["6343:6333"]
     env:
       VAP_REQUIRE_DB: "1"
@@ -72,7 +72,7 @@ jobs:
       - name: Build agent image
         run: docker build -t vap-python:ci .
       - name: Import check
-        run: docker run --rm vap-python:ci python -c "import vap.voice.server, vap.api.app, vap.audiosocket.transport"
+        run: docker run --rm vap-python:ci python -c "import vap.voice.server, vap.api.app, vap.audiosocket.transport, vap.worker, vap.knowledge.service"
 
   web:
     runs-on: ubuntu-latest
@@ -104,7 +104,7 @@ jobs:
         image: docker.dragonflydb.io/dragonflydb/dragonfly:v1.27.1
         ports: ["6389:6379"]
       qdrant:
-        image: qdrant/qdrant:v1.15.5
+        image: qdrant/qdrant:v1.20.0
         ports: ["6343:6333"]
     steps:
       - uses: actions/checkout@v4

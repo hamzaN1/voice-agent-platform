@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Copy, Plus, Sparkles, X } from "lucide-react";
+import { Copy, Globe, Plus, Sparkles, X } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -18,11 +18,13 @@ import {
   Spinner,
   Switch,
 } from "@/components/ui/misc";
+import { AddSourceDialog } from "@/components/knowledge/view";
 import { useCurrentWorkspace } from "@/components/workspace/context";
 import { PageHeader } from "@/components/workspace/shell";
 import { api, unwrap } from "@/lib/api/client";
 import { ekeys, sameConfig, usePresets, useProfile, type BusinessProfile } from "@/lib/employees";
 import { atLeast, toastError } from "@/lib/queries";
+import { DraftReview } from "./draft-review";
 
 const DAYS = [
   ["mon", "Monday"],
@@ -75,14 +77,25 @@ function clean(p: BusinessProfile): BusinessProfile {
 export function ProfileView() {
   const ws = useCurrentWorkspace();
   const q = useProfile(ws.slug);
+  const [rev, setRev] = useState(0); // bumped when a website draft is applied
+  const [importing, setImporting] = useState(false);
   return (
     <>
       <PageHeader
         title="Business profile"
         description="Facts every employee knows: hours, services, policies and answers to common questions."
+        actions={
+          atLeast(ws.role, "editor") && (
+            <Button variant="outline" onClick={() => setImporting(true)}>
+              <Globe /> Import from website
+            </Button>
+          )
+        }
       />
+      <DraftReview onApplied={() => setRev((r) => r + 1)} />
+      <AddSourceDialog open={importing} onOpenChange={setImporting} draftByDefault />
       {q.data ? (
-        <ProfileEditor initial={{ ...EMPTY, ...q.data.profile }} />
+        <ProfileEditor key={rev} initial={{ ...EMPTY, ...q.data.profile }} />
       ) : (
         <div className="grid gap-4">
           <Skeleton className="h-40" />

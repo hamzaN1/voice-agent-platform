@@ -16,6 +16,7 @@ from vap.models.calls import (
     Turn,
 )
 from vap.models.identity import AuditLog, Invitation, Membership, Role, User, Workspace
+from vap.models.knowledge import KnowledgeDocument, KnowledgeSource, ProfileDraft
 
 TENANT_TABLES = [
     "business_profiles",
@@ -29,6 +30,9 @@ TENANT_TABLES = [
     "tool_calls",
     "appointments",
     "messages",
+    "knowledge_sources",
+    "knowledge_documents",
+    "profile_drafts",
 ]
 
 __all__ = [
@@ -43,9 +47,12 @@ __all__ = [
     "EmployeeStatus",
     "EmployeeVersion",
     "Invitation",
+    "KnowledgeDocument",
+    "KnowledgeSource",
     "Membership",
     "Message",
     "PhoneEndpoint",
+    "ProfileDraft",
     "Role",
     "ToolCall",
     "TranscriptSegment",

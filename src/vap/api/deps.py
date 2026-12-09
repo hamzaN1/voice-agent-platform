@@ -59,6 +59,11 @@ class WorkspaceContext:
     def workspace_id(self) -> uuid.UUID:
         return self.workspace.id
 
+    async def commit(self) -> None:
+        """Commit now (e.g. before handing ids to a job) and keep the tenant context."""
+        await self.db.commit()
+        await set_tenant(self.db, self.user.id, self.workspace_id)
+
     def require(self, role: Role) -> None:
         if not self.role.at_least(role):
             raise HTTPException(status.HTTP_403_FORBIDDEN, f"Requires {role.value} role")

@@ -1,0 +1,44 @@
+"""arq worker: `vap-worker` (runs knowledge syncs, profile drafts, post-call analysis)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from arq.connections import RedisSettings
+from arq.worker import Worker
+
+from vap.config import get_settings
+from vap.core import jobs
+
+
+def _wrap(name: str):
+    async def fn(ctx: dict[str, Any], **kwargs: Any) -> None:
+        await jobs.REGISTRY[name](**kwargs)
+
+    fn.__name__ = name
+    fn.__qualname__ = name
+    return fn
+
+
+def worker_settings() -> dict[str, Any]:
+    jobs._load()
+    return {
+        "functions": [_wrap(n) for n in jobs.REGISTRY],
+        "redis_settings": RedisSettings.from_dsn(get_settings().redis_url),
+        "max_jobs": 4,
+        "job_timeout": 900,
+        "keep_result": 3600,
+    }
+
+
+def main() -> None:
+    from vap.knowledge.embed import get_embedder
+
+    s = get_settings()
+    if s.embedder == "fastembed":
+        get_embedder(s)  # download/load the model before taking jobs
+    Worker(**worker_settings()).run()
+
+
+if __name__ == "__main__":
+    main()

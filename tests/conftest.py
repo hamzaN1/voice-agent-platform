@@ -27,6 +27,11 @@ os.environ.setdefault(
     "QDRANT_URL", f"http://127.0.0.1:{os.environ.get('TEST_QDRANT_PORT', '6343')}"
 )
 os.environ.setdefault("VOICE_TOKEN_SECRET", "test-secret")
+# Knowledge: lexical embedder (no model download), a separate collection, jobs awaited inline.
+os.environ.setdefault("EMBEDDER", "hash")
+os.environ.setdefault("QDRANT_COLLECTION", "knowledge_test")
+os.environ.setdefault("JOBS_MODE", "sync")
+os.environ.setdefault("ANTHROPIC_API_KEY", "")
 
 ROOT = Path(__file__).resolve().parents[1]
 

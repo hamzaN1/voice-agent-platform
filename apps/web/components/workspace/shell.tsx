@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Check, ChevronsUpDown, Home, Inbox, LogOut, MessagesSquare, Plus, Settings, Users } from "lucide-react";
+import { BookOpen, Building2, Check, ChevronsUpDown, Home, Inbox, LogOut, MessagesSquare, Plus, Settings, Users } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
@@ -27,6 +27,7 @@ const NAV = [
   { href: "/conversations", label: "Conversations", icon: MessagesSquare },
   { href: "/inbox", label: "Inbox", icon: Inbox },
   { href: "/business", label: "Business profile", icon: Building2 },
+  { href: "/knowledge", label: "Knowledge", icon: BookOpen },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 

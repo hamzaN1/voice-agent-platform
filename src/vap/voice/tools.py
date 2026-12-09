@@ -144,6 +144,18 @@ class ToolRuntime:
         await s.flush()
         return contact.id
 
+    async def _search_knowledge(self, query: str) -> dict[str, Any]:
+        from vap.knowledge import service
+
+        skill = self.setup.config.skill("knowledge")
+        sources = list(skill.sources) if skill else []
+        hits = await service.index_factory().search(
+            self.setup.workspace_id, query, k=4, source_ids=sources or None
+        )
+        if not hits:
+            return {"results": [], "note": "Nothing found. Say you don't know."}
+        return {"results": [{"title": h.title, "text": h.text[:700]} for h in hits]}
+
     async def _take_message(self, name: str, phone: str, message: str, urgent: bool = False):
         if not (message or "").strip():
             raise BookingError("I need the message itself.")

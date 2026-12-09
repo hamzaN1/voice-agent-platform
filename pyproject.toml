@@ -29,6 +29,12 @@ dependencies = [
     "redis>=5.2",
     "arq>=0.26",
     "email-validator>=2.2",
+    "anthropic>=1.17",
+    "python-multipart>=0.0.20",
+    "trafilatura>=2.0",
+    "pypdf>=5.0",
+    "fastembed>=0.9",
+    "qdrant-client>=1.20,<1.21",
 ]
 
 [project.optional-dependencies]
@@ -39,6 +45,7 @@ dev = ["pytest>=8.3", "pytest-asyncio>=0.25", "ruff>=0.8", "jiwer>=3.1", "whispe
 [project.scripts]
 vap-voice = "vap.voice.server:main"
 vap-api = "vap.api.app:main"
+vap-worker = "vap.worker:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/vap"]
@@ -67,4 +74,4 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 "migrations/versions/*" = ["E501"]
 
 [tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "vap.api.deps.require_role"]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "vap.api.deps.require_role", "fastapi.File"]
