@@ -381,6 +381,10 @@ async def publish_employee(
     problems = config.validate_for_publish(profile)
     if problems:
         raise HTTPException(status.HTTP_409_CONFLICT, " ".join(problems))
+    from vap.api.routers.sims import gate_problems
+
+    if gate := await gate_problems(ctx, emp):
+        raise HTTPException(status.HTTP_409_CONFLICT, " ".join(gate))
     compiled = compile_employee(config, profile, ctx.workspace.name)
     last = (
         await ctx.db.execute(

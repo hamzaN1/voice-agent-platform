@@ -92,6 +92,8 @@ class SimCallServer:
 
     async def __aenter__(self):
         self._server = await asyncio.start_server(self._handle, self.host, self.port)
+        if self.port == 0:  # ephemeral: concurrent simulation runs don't collide
+            self.port = self._server.sockets[0].getsockname()[1]
         return self
 
     async def __aexit__(self, *exc):

@@ -12,6 +12,8 @@ const python = process.env.PYTHON ?? path.resolve(__dirname, "../../.venv/bin/py
 
 export default defineConfig({
   testDir: "./e2e",
+  // Serial: under parallel load the `next dev` proxy can drop requests to the API.
+  workers: 1,
   timeout: 90_000,
   // `next dev` compiles each route on first visit, which can take several seconds.
   expect: { timeout: process.env.CI ? 10_000 : 20_000 },

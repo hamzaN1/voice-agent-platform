@@ -12,8 +12,9 @@ Personal portfolio project. The businesses, people and phone numbers are fiction
 
 > **Status:** phases 1 (telephony core), 2 (platform foundation), 3
 > (Virtual Employees: builder, versioned publishing, config-driven voice
-> runtime, conversations) and 4 (knowledge: website import, documents,
-> local embeddings, `search_knowledge`) are done. Measurements that need paid API keys
+> runtime, conversations), 4 (knowledge: website import, documents,
+> local embeddings, `search_knowledge`) and 5 (simulated callers, checks,
+> publish gate) are done. Measurements that need paid API keys
 > (cloud STT accuracy, live-call latency) are marked as pending until keys
 > are added. The design and phase plan are in [docs/PLAN.md](docs/PLAN.md).
 
@@ -293,6 +294,31 @@ The profile extraction is tested against a saved fixture site with a fake model
 (validation, citation mapping, section merge). Its accuracy on real sites needs
 an API key and hasn't been measured yet.
 
+## Simulations (phase 5)
+
+Every employee can be tested by simulated callers before it goes live, and
+the same suites are this project's evals.
+
+| Piece | How |
+|---|---|
+| Scenario | Who calls, their goal, their details, the caller's lines, and expectations: outcome (booked, message, transferred, lead, cancelled, answered), tools that must or must not be used, phrases it must or must never say, a turn limit, and whether to interrupt. |
+| Starter suites | Built from the employee's skills and the business profile: book a real service, change their mind before booking, leave a message, ask for a transfer target, a new enquiry, and always one request for something the business doesn't offer. Owners edit them. |
+| Text mode | The compiled prompt and the **real tool runtime** (scheduler, messages, transfers, Postgres writes) with Claude, no audio. Seconds per scenario. Each simulation is a normal conversation (`channel = simulation`) with a transcript. |
+| SIP mode | A real call through Asterisk to the employee's extension (SIP, µ-law RTP, the production dialplan and voice runtime). The caller speaks with TTS and listens with STT (Deepgram, or Piper + Whisper locally) and measures from its own side: **TTFA** from the end of its speech to the first audible reply, which includes end-of-turn detection that server metrics miss, and **barge-in time**, from talking over the employee until it goes quiet. |
+| Caller | Scripted (deterministic, for regression) or Claude playing the persona and goal (structured outputs: what to say, when to hang up). |
+| Promise check | Lines like “you're all booked”, “I've passed your message on”, “let me put you through” are matched against successful tool calls. A claim without one fails the scenario. This catches the failure that hurts a business most: a booking that doesn't exist. |
+| Publish gate | An admin can mark a suite as required. Publishing is then refused unless a run of that suite passed on the exact draft being published (config and business profile hashed). Any edit closes the gate again. |
+
+Tested without keys: a deterministic stand-in model drives the real runtime
+(the booking lands in Postgres; a model that claims a booking without the
+tool fails exactly the outcome and promise checks). SIP timing is tested
+against a simulated line with known reply and stop delays. The SIP path was
+also run live through Asterisk with local Piper and Whisper, which confirmed
+call setup, audio both ways and transcription.
+
+**Results pending API keys:** the starter suites' pass rates on Claude, and
+TTFA/barge-in over SIP with Deepgram, will be measured and tabled here.
+
 ## Quick start
 
 ```bash
@@ -353,6 +379,7 @@ src/vap/scheduling   availability and booking against Postgres
 src/vap/knowledge    SSRF-safe fetcher, crawler, parsers, chunker, embedders, Qdrant index,
                      profile extraction, sync jobs
 src/vap/worker.py    arq worker (knowledge syncs, profile drafts)
+src/vap/sims         scenarios, starter suites, promise check, text and SIP runners, run job
 evals/knowledge      labelled retrieval set and results
 src/vap/voice        voice runtime: call setup, pipeline, tools, recorder, latency, server
 src/vap/core         DB engines (RLS tenant sessions), Dragonfly, event streams, tokens, UUIDv7

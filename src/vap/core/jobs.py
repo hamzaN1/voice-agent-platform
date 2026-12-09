@@ -55,4 +55,5 @@ async def enqueue(name: str, **kwargs: Any) -> None:
 
 def _load() -> None:
     """Import modules that define jobs (registration happens at import)."""
-    import vap.knowledge.service  # noqa: F401
+    import vap.knowledge.service
+    import vap.sims.service  # noqa: F401

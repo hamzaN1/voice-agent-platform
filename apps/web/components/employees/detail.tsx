@@ -48,9 +48,10 @@ import {
 import { atLeast, toastError } from "@/lib/queries";
 import { formatDateTime } from "@/lib/utils";
 import { PersonaEditor, RulesEditor, SkillsEditor } from "./editors";
+import { Simulations } from "./simulations";
 import { TestCall } from "./test-call";
 
-const TABS = ["overview", "persona", "skills", "rules", "test", "versions", "prompt"] as const;
+const TABS = ["overview", "persona", "skills", "rules", "test", "simulations", "versions", "prompt"] as const;
 type Tab = (typeof TABS)[number];
 
 export function EmployeeDetail() {
@@ -232,6 +233,7 @@ function EmployeeEditor({ employee }: { employee: Employee }) {
           <TabsTrigger value="skills">Skills</TabsTrigger>
           <TabsTrigger value="rules">Rules</TabsTrigger>
           <TabsTrigger value="test">Test call</TabsTrigger>
+          <TabsTrigger value="simulations">Simulations</TabsTrigger>
           <TabsTrigger value="versions">Versions</TabsTrigger>
           <TabsTrigger value="prompt">Prompt</TabsTrigger>
         </TabsList>
@@ -253,6 +255,9 @@ function EmployeeEditor({ employee }: { employee: Employee }) {
           ) : (
             <EmptyState title="Editors only">Ask an editor to run test calls.</EmptyState>
           )}
+        </TabsContent>
+        <TabsContent value="simulations">
+          <Simulations employee={employee} dirty={dirty} />
         </TabsContent>
         <TabsContent value="versions">
           <Versions employee={employee} canEdit={canEdit} onRestored={(c) => setDraft(c)} />

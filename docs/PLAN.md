@@ -556,7 +556,7 @@ and tool wiring without keys.
   isolation, retrieval quality on a small labelled set (recall@k in the
   README).
 
-### Phase 5: simulations
+### Phase 5: simulations (done)
 - Scenario model, starter suites per role, the simulated caller (Claude +
   TTS/STT), SIP mode through the Asterisk loopback, fast text mode.
 - Checks: task success, TTFA p50/p95 from the caller side, interruption
@@ -564,6 +564,9 @@ and tool wiring without keys.
 - UI: suites, run, results table, link to each conversation; optional
   publish gate.
 - README: the results table from a real run of the starter suites.
+- As built: the gate is per suite and set by admins, and it blocks (rather
+  than warns) until a run passes on the exact draft. TTFA is a reported
+  metric, not a pass/fail check. Results tables wait for API keys.
 
 ### Phase 6: conversations and analytics
 - Recording per leg, post-call transcript, summary, CRM note, labels, QA

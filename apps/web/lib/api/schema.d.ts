@@ -701,6 +701,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{slug}/employees/{employee_id}/suites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Suites */
+        get: operations["list_suites_api_w__slug__employees__employee_id__suites_get"];
+        put?: never;
+        /** Create Suite */
+        post: operations["create_suite_api_w__slug__employees__employee_id__suites_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{slug}/suites/{suite_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Suite */
+        delete: operations["delete_suite_api_w__slug__suites__suite_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Suite */
+        patch: operations["update_suite_api_w__slug__suites__suite_id__patch"];
+        trace?: never;
+    };
+    "/api/w/{slug}/suites/{suite_id}/scenarios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Scenarios */
+        put: operations["put_scenarios_api_w__slug__suites__suite_id__scenarios_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{slug}/suites/{suite_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Runs */
+        get: operations["list_runs_api_w__slug__suites__suite_id__runs_get"];
+        put?: never;
+        /** Start Run */
+        post: operations["start_run_api_w__slug__suites__suite_id__runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{slug}/sim-runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Run */
+        get: operations["get_run_api_w__slug__sim_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -876,6 +964,23 @@ export interface components {
             /** Faqs */
             faqs?: components["schemas"]["Faq"][];
             booking?: components["schemas"]["BookingRules"];
+        };
+        /** CallerFacts */
+        CallerFacts: {
+            /**
+             * Name
+             * @default Jordan Lee
+             */
+            name: string;
+            /**
+             * Phone
+             * @default 555-0142
+             */
+            phone: string;
+            /** Extra */
+            extra?: {
+                [key: string]: string;
+            };
         };
         /** ConversationDetail */
         ConversationDetail: {
@@ -1087,6 +1192,29 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** Expect */
+        Expect: {
+            /** Outcome */
+            outcome?: ("booked" | "cancelled" | "transferred" | "message" | "lead" | "answered") | null;
+            /** Tools Called */
+            tools_called?: string[];
+            /** Tools Not Called */
+            tools_not_called?: string[];
+            /** Mentions */
+            mentions?: string[];
+            /** Never Mentions */
+            never_mentions?: string[];
+            /**
+             * No Unbacked Promises
+             * @default true
+             */
+            no_unbacked_promises: boolean;
+            /**
+             * Max Turns
+             * @default 12
+             */
+            max_turns: number;
         };
         /** Faq */
         Faq: {
@@ -1397,6 +1525,30 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
+        /** ResultOut */
+        ResultOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Scenario Id */
+            scenario_id: string | null;
+            /** Scenario Name */
+            scenario_name: string;
+            /** Conversation Id */
+            conversation_id: string | null;
+            /** Passed */
+            passed: boolean;
+            /** Checks */
+            checks: {
+                [key: string]: unknown;
+            }[];
+            /** Metrics */
+            metrics: {
+                [key: string]: unknown;
+            };
+        };
         /**
          * Role
          * @enum {string}
@@ -1438,6 +1590,137 @@ export interface components {
              * @default
              */
             extra_instructions: string;
+        };
+        /** RunIn */
+        RunIn: {
+            /**
+             * Target
+             * @default draft
+             * @enum {string}
+             */
+            target: "draft" | "published";
+            /**
+             * Mode
+             * @default text
+             * @enum {string}
+             */
+            mode: "text" | "sip";
+            /**
+             * Caller
+             * @default script
+             * @enum {string}
+             */
+            caller: "script" | "llm";
+        };
+        /** RunOut */
+        RunOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Target */
+            target: string;
+            /** Version */
+            version: number | null;
+            /** Mode */
+            mode: string;
+            /** Caller */
+            caller: string;
+            /** Status */
+            status: string;
+            /** Error */
+            error: string | null;
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            };
+            /**
+             * Current
+             * @description Tested the draft as it is now
+             */
+            current: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Suite Id
+             * Format: uuid
+             */
+            suite_id: string;
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            /** Results */
+            results: components["schemas"]["ResultOut"][];
+        };
+        /** RunSummary */
+        RunSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Target */
+            target: string;
+            /** Version */
+            version: number | null;
+            /** Mode */
+            mode: string;
+            /** Caller */
+            caller: string;
+            /** Status */
+            status: string;
+            /** Error */
+            error: string | null;
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            };
+            /**
+             * Current
+             * @description Tested the draft as it is now
+             */
+            current: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+        };
+        /** Scenario */
+        Scenario: {
+            /** Name */
+            name: string;
+            /**
+             * Persona
+             * @default A polite caller.
+             */
+            persona: string;
+            /** Goal */
+            goal: string;
+            facts?: components["schemas"]["CallerFacts"];
+            /** Script */
+            script?: string[];
+            /**
+             * Interrupt
+             * @default false
+             */
+            interrupt: boolean;
+            expect?: components["schemas"]["Expect"];
+        };
+        /** ScenariosIn */
+        ScenariosIn: {
+            /** Scenarios */
+            scenarios: components["schemas"]["Scenario"][];
         };
         /** SearchIn */
         SearchIn: {
@@ -1543,6 +1826,52 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** SuiteIn */
+        SuiteIn: {
+            /**
+             * Name
+             * @default Starter suite
+             */
+            name: string;
+            /**
+             * Starter
+             * @description Fill with starter scenarios for this employee
+             * @default true
+             */
+            starter: boolean;
+        };
+        /** SuiteOut */
+        SuiteOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Employee Id
+             * Format: uuid
+             */
+            employee_id: string;
+            /** Name */
+            name: string;
+            /** Gate */
+            gate: boolean;
+            /** Scenarios */
+            scenarios: components["schemas"]["Scenario"][];
+            last_run: components["schemas"]["RunSummary"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** SuitePatch */
+        SuitePatch: {
+            /** Name */
+            name?: string | null;
+            /** Gate */
+            gate?: boolean | null;
         };
         /** TakeMessageSkill */
         TakeMessageSkill: {
@@ -3366,6 +3695,292 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DraftOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_suites_api_w__slug__employees__employee_id__suites_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                slug: string;
+            };
+            cookie?: {
+                vap_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuiteOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_suite_api_w__slug__employees__employee_id__suites_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                slug: string;
+            };
+            cookie?: {
+                vap_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuiteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuiteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_suite_api_w__slug__suites__suite_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suite_id: string;
+                slug: string;
+            };
+            cookie?: {
+                vap_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_suite_api_w__slug__suites__suite_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suite_id: string;
+                slug: string;
+            };
+            cookie?: {
+                vap_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuitePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuiteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_scenarios_api_w__slug__suites__suite_id__scenarios_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suite_id: string;
+                slug: string;
+            };
+            cookie?: {
+                vap_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScenariosIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuiteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_runs_api_w__slug__suites__suite_id__runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suite_id: string;
+                slug: string;
+            };
+            cookie?: {
+                vap_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_run_api_w__slug__suites__suite_id__runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suite_id: string;
+                slug: string;
+            };
+            cookie?: {
+                vap_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_api_w__slug__sim_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                slug: string;
+            };
+            cookie?: {
+                vap_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOut"];
                 };
             };
             /** @description Validation Error */

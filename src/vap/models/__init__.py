@@ -17,6 +17,7 @@ from vap.models.calls import (
 )
 from vap.models.identity import AuditLog, Invitation, Membership, Role, User, Workspace
 from vap.models.knowledge import KnowledgeDocument, KnowledgeSource, ProfileDraft
+from vap.models.sims import SimResult, SimRun, SimScenario, SimSuite
 
 TENANT_TABLES = [
     "business_profiles",
@@ -33,6 +34,10 @@ TENANT_TABLES = [
     "knowledge_sources",
     "knowledge_documents",
     "profile_drafts",
+    "sim_suites",
+    "sim_scenarios",
+    "sim_runs",
+    "sim_results",
 ]
 
 __all__ = [
@@ -54,6 +59,10 @@ __all__ = [
     "PhoneEndpoint",
     "ProfileDraft",
     "Role",
+    "SimResult",
+    "SimRun",
+    "SimScenario",
+    "SimSuite",
     "ToolCall",
     "TranscriptSegment",
     "Turn",
