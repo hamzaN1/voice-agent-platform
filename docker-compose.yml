@@ -1,0 +1,27 @@
+# Default: host networking (Linux). SIP and RTP go straight to the host's
+# interfaces, so there is no Docker NAT between phones and Asterisk; this is
+# the most reliable way to avoid one-way / no audio. For Docker Desktop or
+# when host networking is unavailable, layer docker-compose.bridge.yml on top.
+name: voice-agent-platform
+
+services:
+  asterisk:
+    build: ./asterisk
+    image: vap-asterisk:dev
+    network_mode: host
+    env_file: .env
+    volumes:
+      - ./data/recordings:/var/spool/asterisk/recording
+    restart: unless-stopped
+
+  agent:
+    build: .
+    image: vap-python:dev
+    network_mode: host
+    env_file: .env
+    environment:
+      VAP_DATA_DIR: /app/data
+    command: ["vap-agent"]
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

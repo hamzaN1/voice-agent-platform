@@ -1,0 +1,239 @@
+# voice-agent-platform
+
+A self-hosted phone agent for a fictional dental clinic, **Maple Grove Dental**.
+Callers reach it over SIP through Asterisk. Audio flows over **AudioSocket**
+into a **Pipecat** pipeline (streaming STT → Claude with tools → TTS) that
+books, looks up and cancels appointments. Every call gets a per-turn latency
+trace.
+
+Personal portfolio project. The business, people and phone numbers are fictional.
+
+> Status: phase 1 of 4 (telephony + agent). Simulated-caller evals, post-call
+> analytics, dashboard, transfer/DTMF/recordings and SIP trunk follow in
+> phases 2–4.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    phone["Softphone / SIP trunk"] -- "SIP + RTP (G.711 µ-law)" --> ast
+    subgraph docker["docker compose (host network)"]
+      ast["Asterisk 20<br/>PJSIP, dialplan"]
+      subgraph agent["agent (Python)"]
+        api["HTTP API<br/>call-start / call-next / call-end"]
+        tcp["AudioSocket server<br/>(custom Pipecat transport)"]
+        pipe["Pipecat pipeline<br/>STT → turn detection → LLM + tools → TTS"]
+        trace["turn latency observer"]
+      end
+      db[("SQLite<br/>calls, turns, transcript,<br/>appointments")]
+    end
+    ast -- "func_curl" --> api
+    ast -- "AudioSocket TCP<br/>8 kHz slin, 20 ms frames" --> tcp
+    tcp <--> pipe
+    pipe -.-> trace --> db
+    pipe -- "tools" --> db
+    pipe <--> cloud["Deepgram STT/TTS<br/>Claude (Anthropic)"]
+```
+
+One call, step by step:
+
+1. A caller dials `7000`. The dialplan answers and calls the agent's
+   `/asterisk/call-start` (func_curl), which creates the call record and
+   returns a UUID.
+2. `AudioSocket(<uuid>, agent:9093)` opens a TCP connection. Asterisk sends
+   the UUID, then 20 ms frames of 8 kHz 16-bit audio. The agent starts a
+   pipeline for that connection.
+3. The agent greets the caller with a fixed TTS line (no LLM round trip), then
+   listens. Silero VAD handles barge-in, Smart Turn v3 decides end of turn, and
+   Claude replies, calling tools against the booking database.
+4. On hang-up (either side), the per-turn latency records and transcript are
+   already in SQLite. The dialplan asks `/asterisk/call-next` whether to hang
+   up or transfer (transfer lands in phase 4).
+
+## Design decisions
+
+**AudioSocket, with a custom Pipecat transport (not ARI + externalMedia).**
+Pipecat 1.18 has no AudioSocket transport, so `src/vap/audiosocket/` provides
+one (about 300 lines). AudioSocket was chosen over ARI `externalMedia`/RTP because:
+
+- It is one TCP connection per call, carrying audio, DTMF and hang-up. There's
+  no RTP to parse, no jitter buffer, no UDP port allocation and no separate
+  ARI WebSocket session needed just to keep the media flowing.
+- TCP plus the protocol's UUID message ties the media stream to the call
+  record with no correlation work: the dialplan creates the UUID and passes it
+  to both sides.
+- The dialplan stays in charge. AudioSocket is an application, so when the
+  agent hangs up the socket the dialplan simply continues: to a transfer, or
+  to `Hangup()`. That makes features like transfer plain dialplan, not ARI
+  state machines.
+- Trade-off: AudioSocket is fixed at 8 kHz slin in Asterisk 20 (newer Asterisk
+  versions add wideband message types), and it has no flow control. The agent
+  must pace its output to real time. The transport sends one 20 ms frame
+  every 20 ms on a monotonic clock, which also keeps barge-in tight: when the
+  caller interrupts, at most one frame is already in flight.
+
+ARI is still used, but only where it is the right tool: originating test
+calls for the evals.
+
+**Audio rates.** Telephony audio arrives at 8 kHz. VAD (Silero) supports
+8 kHz natively, and Smart Turn resamples internally to 16 kHz. The STT
+benchmark below decides whether to send STT 8 kHz audio or upsampled 16 kHz
+audio (`PIPELINE_IN_SAMPLE_RATE`, applied by the transport with a streaming
+soxr resampler). TTS is requested at 8 kHz directly from Deepgram, because
+the phone line can't carry more anyway. Pipecat's output transport resamples
+when a TTS provider can't do that.
+
+**Claude by default, other LLMs pluggable.** `LLM_PROVIDER=anthropic|openrouter|gemini|openai|grok`.
+The default is `claude-opus-5-5` at `effort: low`: booking is tool-driven, and
+low effort keeps time-to-first-token short. Requests opt into Anthropic's
+server-side refusal fallback, so a declined request is retried on another
+model instead of leaving the caller in silence.
+
+**Fixed greeting.** The first line is spoken straight from TTS, so the caller
+hears a voice without waiting for an LLM round trip.
+
+## Latency trace
+
+`src/vap/agent/latency.py` is a Pipecat observer that writes one row per turn
+to the `turns` table:
+
+| field | measured from → to |
+|---|---|
+| `stt_ms` | caller stopped speaking → final transcript |
+| `llm_ttft_ms` | LLM request → first token (text or tool call) |
+| `tts_ttfb_ms` | TTS request → first audio chunk |
+| `ttfa_ms` | caller stopped speaking → first bot audio frame sent to Asterisk |
+
+"Caller stopped speaking" is the VAD stop event minus its `stop_secs`
+confirmation window, so TTFA includes VAD and turn-detection delay, which is
+what the caller actually waits through. Pipecat's own per-service TTFB metrics
+are stored alongside (`service_ttfb`). The evals (phase 2) also measure TTFA
+from the caller's side of a real SIP call.
+
+## STT at 8 kHz: measured word error rate
+
+Narrowband G.711 audio drops everything above ~3.4 kHz, and some STT models
+degrade noticeably on it. Before choosing an STT provider, `scripts/stt_bench.py`
+measures WER under three conditions:
+
+- **16 kHz**: original wideband audio (upper bound).
+- **8 kHz phone**: each clip is played through the **real phone path**. A
+  loopback SIP call through Asterisk with G.711 µ-law RTP and AudioSocket at
+  both ends. This is the exact audio the agent receives. (The 163 recorded
+  clips match an offline G.711 simulation at 0.9998 mean similarity.)
+- **8 kHz → 16 kHz**: the same phone audio, upsampled before sending, to test
+  whether a provider does better when given 16 kHz input.
+
+Test set: the 73-utterance LibriSpeech dev-clean sample (real read speech) and
+30 booking-call sentences (names, phone numbers, dates, times) synthesized with
+3 Piper TTS voices (90 clips). Both reference and hypothesis go through
+Whisper's English normalizer, with digit runs joined, so "555-201-3344" and
+"five five five two zero one…" compare equal.
+
+_Results: pending. Local models are running now; cloud providers are measured
+once API keys are configured. Numbers will appear here exactly as produced
+by `python scripts/stt_bench.py table`._
+
+Caveats: the booking sentences are synthetic speech, which is cleaner than
+real callers. LibriSpeech is read audiobook speech, not phone conversation.
+The benchmark isolates the codec and bandwidth effect, not accents or noise.
+
+## Docker networking for SIP/RTP
+
+One-way or missing audio is the classic Asterisk-in-Docker failure. It happens
+when the SDP inside the SIP messages advertises an address or port the phone
+can't reach.
+
+**Default: host networking (Linux).** `docker-compose.yml` runs Asterisk and the
+agent with `network_mode: host`. There's no Docker NAT, so Asterisk
+advertises its real interface address. Set `LOCAL_NET` to your LAN.
+
+**Bridge mode** (Docker Desktop, or when host networking isn't allowed):
+
+```bash
+# .env: EXTERNAL_IP=<host LAN IP>
+docker compose -f docker-compose.yml -f docker-compose.bridge.yml up -d
+```
+
+- The RTP range is narrow (`30000-30099`, 50 concurrent calls) and published
+  1:1. The same `RTP_START`/`RTP_END` variables render `rtp.conf`, so they can't
+  drift apart.
+- `EXTERNAL_IP` is rendered into PJSIP's `external_media_address` and
+  `external_signaling_address`.
+- `LOCAL_NET` is **only the Docker network**. This is the subtle one: if your
+  LAN is listed as local, Asterisk treats LAN phones as "same network" and
+  advertises its container IP (`172.x`) in SDP. Phones then send RTP to an
+  address they can't reach, and you get one-way audio.
+- `rtp_symmetric`, `force_rport` and `rewrite_contact` are on, so Asterisk replies
+  to where packets actually came from.
+
+Ports: SIP on **5070** (UDP+TCP), ARI on **8188** (localhost only), RTP on
+**30000–30099/udp**. They are non-default so the project can run next to an
+existing Asterisk on 5060.
+
+### Verifying two-way audio
+
+| Check | How | What it proves |
+|---|---|---|
+| Softphone echo | Dial **600** | Phone ↔ Asterisk RTP both ways |
+| Agent echo | Dial **7001** | Phone ↔ Asterisk ↔ AudioSocket ↔ Pipecat ↔ back |
+| Automated loopback | `python scripts/telephony_check.py` | Plays a chirp over a real SIP call to 7001, reports round-trip similarity |
+| Through Docker NAT | `PBX_HOST=<LAN IP> scripts/softphone_sim/run.sh` then `scripts/softphone_sim/check_sdp.sh` | A second Asterisk registers as 6001 via the published ports, calls 600, and prints the media IP the PBX advertises |
+
+Measured on this machine (Ubuntu, Docker 29):
+
+- Host mode: loopback call to 7001 PASS, similarity 0.9999. Test softphone
+  registered over the LAN IP, call to 600 PASS.
+- Bridge mode, correct config: 600 and 7001 both PASS; the PBX advertises
+  `c=IN IP4 192.168.18.34` (the host's LAN IP).
+- Bridge mode with the LAN wrongly listed in `local_net`: the PBX advertises
+  `c=IN IP4 172.28.0.2`. The chirp test still *passed*, because the test
+  phone runs on the Docker host, which can route to container IPs. A phone on
+  another device couldn't. So use `check_sdp.sh`, not just the audio test, to
+  validate a bridge setup.
+
+## Quick start
+
+```bash
+cp .env.example .env        # add ANTHROPIC_API_KEY + DEEPGRAM_API_KEY, change the passwords
+docker compose up -d --build
+python scripts/telephony_check.py   # optional: automated two-way audio check
+```
+
+Register a softphone (Linphone, Zoiper):
+
+| setting | value |
+|---|---|
+| username / auth id | `6001` |
+| password | `SOFTPHONE_PASSWORD` from `.env` |
+| domain / server | `<host LAN IP>:5070` |
+| transport | UDP |
+
+Then dial **7000** for the agent, **600** for an echo test, or **7001** for
+the agent-path echo test.
+
+## Development
+
+```bash
+python -m venv .venv && .venv/bin/pip install -e '.[dev,bench]'
+.venv/bin/pytest            # unit + transport tests, no keys or Docker needed
+.venv/bin/ruff check . && .venv/bin/ruff format --check .
+```
+
+The transport tests run a real Pipecat pipeline against a fake Asterisk over
+TCP. They check that audio comes back intact, output is paced at about 20 ms
+per frame, DTMF is delivered, and hang-ups work in both directions. CI also
+boots the Asterisk image and checks the endpoints, dialplan and AudioSocket
+module.
+
+## Layout
+
+```
+asterisk/            Dockerfile, config templates (pjsip, dialplan, rtp, ari), trunk template
+src/vap/audiosocket  AudioSocket protocol + Pipecat transport
+src/vap/agent        pipeline, tools, prompt, providers, latency observer, server
+src/vap/clinic       fictional clinic scheduling (the tools' backend)
+src/vap/telephony    ARI client, loopback SIP calls from Python
+src/vap/bench        STT benchmark helpers (G.711, WER)
+scripts/             telephony_check, stt_bench, softphone_sim
+```

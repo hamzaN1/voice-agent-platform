@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -e '.[dev]'
+      - name: Ruff
+        run: |
+          ruff check src tests scripts
+          ruff format --check src tests scripts
+      - name: Tests (unit; no API keys, no Asterisk)
+        run: pytest -q
+
+  asterisk-config:
+    # Boots the Asterisk image and checks the rendered config loads: endpoints,
+    # dialplan and the AudioSocket module.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t vap-asterisk:ci asterisk
+      - name: Boot and inspect
+        run: |
+          cp .env.example .env
+          docker run -d --name ast --network host --env-file .env vap-asterisk:ci
+          for i in $(seq 1 30); do docker exec ast asterisk -rx "core show uptime" >/dev/null 2>&1 && break; sleep 1; done
+          docker exec ast asterisk -rx "module show like audiosocket" | grep -q "res_audiosocket.so"
+          docker exec ast asterisk -rx "pjsip show endpoints" | grep -E "6001|6002|sim-in|sim-out"
+          docker exec ast asterisk -rx "dialplan show 7000@from-internal" | grep -q "Goto(agent,s,1)"
+          docker exec ast asterisk -rx "dialplan show s@agent" | grep -q "AudioSocket"
+      - name: Logs on failure
+        if: failure()
+        run: docker logs ast | tail -100
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build agent image
+        run: docker build -t vap-python:ci .
+      - name: Import check
+        run: docker run --rm vap-python:ci python -c "import vap.agent.server, vap.audiosocket.transport"

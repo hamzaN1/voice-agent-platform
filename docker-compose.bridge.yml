@@ -1,0 +1,42 @@
+# Bridge-network mode: for Docker Desktop (macOS/Windows) or hosts where
+# network_mode: host is not an option.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.bridge.yml up -d
+#
+# Requirements (see README, "Docker networking for SIP/RTP"):
+#   * EXTERNAL_IP in .env = the host's LAN IP (what phones dial). Asterisk puts
+#     it in SDP so phones send RTP to the published ports, not the container IP.
+#   * LOCAL_NET below = the Docker network only. If the LAN were "local",
+#     Asterisk would advertise its 172.x container address to LAN phones and
+#     audio would be one-way.
+#   * The RTP range published here must equal RTP_START-RTP_END (rtp.conf).
+#     Keep it narrow: Docker creates a proxy rule per published port.
+services:
+  asterisk:
+    network_mode: !reset null
+    networks: [vap]
+    ports:
+      - "${SIP_PORT:-5070}:${SIP_PORT:-5070}/udp"
+      - "${SIP_PORT:-5070}:${SIP_PORT:-5070}/tcp"
+      - "${RTP_START:-30000}-${RTP_END:-30099}:${RTP_START:-30000}-${RTP_END:-30099}/udp"
+      - "127.0.0.1:${ARI_PORT:-8188}:${ARI_PORT:-8188}"
+    environment:
+      ARI_BIND: 0.0.0.0
+      AGENT_HOST: agent
+      LOCAL_NET: 172.28.0.0/24
+      EXTERNAL_IP: ${EXTERNAL_IP:?set EXTERNAL_IP in .env to this host's LAN IP for bridge mode}
+
+  agent:
+    network_mode: !reset null
+    networks: [vap]
+    ports:
+      - "127.0.0.1:${AGENT_HTTP_PORT:-8701}:${AGENT_HTTP_PORT:-8701}"
+    environment:
+      AGENT_BIND: 0.0.0.0
+      ARI_HOST: asterisk
+
+networks:
+  vap:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
