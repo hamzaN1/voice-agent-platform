@@ -42,5 +42,5 @@ test("add notes and a file, then ask the knowledge base", async ({ page }) => {
 
   // Documents dialog.
   await page.getByRole("button", { name: /1 document/ }).first().click();
-  await expect(page.getByRole("dialog")).toContainText("passages");
+  await expect(page.getByRole("dialog")).toContainText(/\d+ passages?/);
 });
