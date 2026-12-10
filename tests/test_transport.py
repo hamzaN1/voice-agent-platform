@@ -127,3 +127,27 @@ async def test_upsampled_pipeline_and_agent_hangup():
     assert res["got_hangup"], "agent-side EndFrame should send an AudioSocket hangup"
     # 15 frames at 8 kHz -> 16 kHz pipeline frames (resampled 2x).
     assert res["frames_in"] >= 14
+
+
+async def test_keepalive_sends_silence_while_idle():
+    """Asterisk 22 drops an AudioSocket with no traffic for 2 s; we never go quiet that long."""
+    got: asyncio.Queue = asyncio.Queue()
+
+    async def handle(reader, writer):
+        conn = AudioSocketConnection(reader, writer, uuid.uuid4())
+        conn.start_keepalive()
+        await asyncio.sleep(1.3)
+        await conn.close()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    start = time.monotonic()
+    while (m := await protocol.read_message(reader)) is not None:
+        await got.put((time.monotonic() - start, m))
+    server.close()
+    frames = [got.get_nowait() for _ in range(got.qsize())]
+    assert 2 <= len(frames) <= 3
+    assert all(m.kind == Kind.AUDIO and m.payload == b"\x00" * 320 for _, m in frames)
+    assert frames[0][0] < 0.7
+    writer.close()

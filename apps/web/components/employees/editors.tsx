@@ -413,6 +413,38 @@ function TransferSettings({
           onChange={(when) => onChange({ ...skill, when })}
         />
       </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Press 0 for" hint="Callers can press 0 at any time to reach this person.">
+          <NativeSelect
+            aria-label="Press 0 for"
+            value={skill.press_zero ?? ""}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...skill, press_zero: e.target.value || null })}
+          >
+            <option value="">Off</option>
+            {targets
+              .filter((t) => t.label.trim())
+              .map((t) => (
+                <option key={t.label} value={t.label}>
+                  {t.label}
+                </option>
+              ))}
+          </NativeSelect>
+        </Field>
+        <Field label="Ring for (seconds)" hint="If nobody answers, the caller comes back to the employee.">
+          <Input
+            aria-label="Ring for (seconds)"
+            type="number"
+            min={10}
+            max={60}
+            value={skill.ring_seconds ?? 25}
+            disabled={disabled}
+            onChange={(e) =>
+              onChange({ ...skill, ring_seconds: Math.min(60, Math.max(10, Number(e.target.value) || 25)) })
+            }
+          />
+        </Field>
+      </div>
     </>
   );
 }
@@ -482,6 +514,21 @@ export function RulesEditor({ value, onChange, disabled }: EditorProps) {
               value={r.max_call_minutes ?? 10}
               disabled={disabled}
               onChange={(e) => set({ max_call_minutes: Number(e.target.value) || 1 })}
+            />
+          </Field>
+          <Field
+            label="Check in after silence (seconds)"
+            htmlFor={`${id}-silence`}
+            hint="Asks “Are you still there?”, then ends the call after a second silence. 0 turns it off."
+          >
+            <Input
+              id={`${id}-silence`}
+              type="number"
+              min={0}
+              max={60}
+              value={r.silence_timeout_s ?? 10}
+              disabled={disabled}
+              onChange={(e) => set({ silence_timeout_s: Math.min(60, Math.max(0, Number(e.target.value) || 0)) })}
             />
           </Field>
         </div>

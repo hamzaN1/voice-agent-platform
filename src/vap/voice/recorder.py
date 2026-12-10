@@ -95,23 +95,29 @@ class Recorder:
     def update(self, **fields: Any) -> None:
         self._q.put_nowait(("conversation", fields))
 
-    async def finish(self, **fields: Any) -> None:
+    async def finish(self, analyze: bool = True, **fields: Any) -> None:
         self.update(ended_at=datetime.now(UTC), **fields)
         self._q.put_nowait(None)
         if self._task:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(self._task, timeout=10)
         await self._emit({"type": "ended", **_jsonable(fields)})
-        try:  # summary, labels, QA, promise check; then the conversation.completed webhook
-            from vap.core.jobs import enqueue
+        if analyze:
+            await queue_analysis(self.workspace_id, self.conversation_id)
 
-            await enqueue(
-                "analyze_conversation",
-                workspace_id=str(self.workspace_id),
-                conversation_id=str(self.conversation_id),
-            )
-        except Exception:
-            logger.exception(f"Couldn't queue analysis of {self.conversation_id}")
+
+async def queue_analysis(workspace_id: uuid.UUID, conversation_id: uuid.UUID) -> None:
+    """Summary, labels, QA, promise check; then the conversation.completed webhook."""
+    try:
+        from vap.core.jobs import enqueue
+
+        await enqueue(
+            "analyze_conversation",
+            workspace_id=str(workspace_id),
+            conversation_id=str(conversation_id),
+        )
+    except Exception:
+        logger.exception(f"Couldn't queue analysis of {conversation_id}")
 
 
 def _jsonable(d: dict[str, Any]) -> dict[str, Any]:

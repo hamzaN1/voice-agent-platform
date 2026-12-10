@@ -14,10 +14,24 @@ Personal portfolio project. The businesses, people and phone numbers are fiction
 > (Virtual Employees: builder, versioned publishing, config-driven voice
 > runtime, conversations), 4 (knowledge: website import, documents,
 > local embeddings, `search_knowledge`), 5 (simulated callers, checks,
-> publish gate) and 6 (post-call analysis, QA, recordings, webhooks,
-> dashboard) are done. Measurements that need paid API keys
+> publish gate), 6 (post-call analysis, QA, recordings, webhooks,
+> dashboard) and 7 (transfers that come back, keypad, silence and time
+> limits, per-workspace SIP trunks and numbers) are done. Measurements that need paid API keys
 > (cloud STT accuracy, live-call latency) are marked as pending until keys
 > are added. The design and phase plan are in [docs/PLAN.md](docs/PLAN.md).
+
+## Screenshots
+
+Fictional business, captured from the running stack (`docker compose up`).
+
+| | |
+|---|---|
+| ![Transfer skill with press 0 and ring time](docs/screenshots/employee-skills.png) | ![Phone numbers and the workspace SIP trunk](docs/screenshots/settings-phone.png) |
+| Skills: transfer targets, “press 0” and how long a transfer rings before the caller comes back | Settings → Phone: carrier numbers mapped to employees, and the workspace's own SIP trunk |
+| ![Rules: guardrails, after hours, call length, silence](docs/screenshots/employee-rules.png) | ![Recording and the QA scorecard](docs/screenshots/settings-calls.png) |
+| Rules: guardrails, after-hours handling, time limit and silence check-in | Settings → Calls: stereo recording with notice, and the editable QA scorecard |
+| ![The compiled prompt](docs/screenshots/employee-prompt.png) | ![Signed webhooks](docs/screenshots/settings-webhooks.png) |
+| The prompt compiled from the config, exactly as the model sees it | Settings → Webhooks: signed deliveries with retries and a delivery log |
 
 ## Architecture
 
@@ -25,7 +39,7 @@ Personal portfolio project. The businesses, people and phone numbers are fiction
 flowchart LR
     phone["Softphone / SIP trunk"] -- "SIP + RTP (G.711 µ-law)" --> ast
     subgraph docker["docker compose (host network)"]
-      ast["Asterisk 20<br/>PJSIP, dialplan"]
+      ast["Asterisk 22<br/>PJSIP, dialplan"]
       subgraph agent["voice runtime (Python)"]
         api["HTTP API<br/>call-start / call-next / call-end<br/>WebRTC test calls"]
         tcp["AudioSocket server<br/>(custom Pipecat transport)"]
@@ -80,8 +94,9 @@ one (about 300 lines). AudioSocket was chosen over ARI `externalMedia`/RTP becau
   agent hangs up the socket the dialplan simply continues: to a transfer, or
   to `Hangup()`. That makes features like transfer plain dialplan, not ARI
   state machines.
-- Trade-off: AudioSocket is fixed at 8 kHz slin in Asterisk 20 (newer Asterisk
-  versions add wideband message types), and it has no flow control. The agent
+- Trade-off: the project uses AudioSocket's 8 kHz slin messages (phone
+  audio is 8 kHz anyway; Asterisk 22 adds wideband types), and AudioSocket
+  has no flow control. The agent
   must pace its output to real time. The transport sends one 20 ms frame
   every 20 ms on a monotonic clock, which also keeps barge-in tight: when the
   caller interrupts, at most one frame is already in flight.
@@ -339,6 +354,28 @@ filtering, promise flags, webhook signing and verification, retries to
 give-up, redelivery, SSRF refusals, tenant isolation, and stereo recording in
 the real pipeline (fake STT/LLM/TTS).
 
+## Telephony features (phase 7)
+
+| Feature | How it works |
+|---|---|
+| Transfer that comes back | `transfer_call` hands the dialplan `transfer:<ring s>:<Dial target>`. If `Dial()` ends without an answer (`NOANSWER`, `BUSY`, `CHANUNAVAIL`…), the dialplan asks `/asterisk/transfer-failed` and reconnects AudioSocket to the **same conversation**. The employee gets the conversation so far plus a note saying who didn't pick up, speaks first, and won't try that person again. Up to two returns, then “nobody is available”. Turn numbering, the recording and the transcript continue, and the call is analysed once, after the final hangup. |
+| Press 0 | Keypad presses arrive as AudioSocket DTMF frames. `0` on its own transfers to the configured person (recorded as a `transfer_call` like any other). Other digits are collected until the caller pauses for 1.5 s, then given to the employee as one entry (“the caller typed 4471”), for account numbers that speech recognition gets wrong. |
+| Recording notice | With recording on and the announcement enabled, a fixed line plays before the greeting. |
+| Silence | After N seconds of caller silence (default 10, per employee, 0 = off): “Are you still there?”, then a goodbye on the second silence. Ends as `silence`. Speaking resets the count. |
+| Time limit | At the employee's maximum call length, a fixed wrap-up line plays and the call ends as `max_length`. It is a hard stop 20 s later if anything hangs. The limit covers the whole call, including time before a transfer came back. |
+| Workspace trunks | Admins add their carrier account (host, port, UDP/TCP, username, write-only password, registration, caller ID) under Settings → Phone. Passwords are Fernet-encrypted. The worker renders every active trunk into one PJSIP include file and reloads `res_pjsip` over ARI, only when the file changes. Values are validated (hostnames, public IPs only, usernames) and escaped before rendering. |
+| Numbers (DIDs) | Global and unique, each mapped to an employee or to nobody (“not in service”). Calls arrive in `[from-trunk]`. Each workspace trunk tags its calls with `VAP_TRUNK`, and the runtime routes a workspace's trunk only to that workspace's numbers, so one tenant's carrier can't ring another tenant's employees. Carriers that send national format (`5550100142` for `+15550100142`) are matched on the last 10 digits, within the trunk's workspace only. Transfers to outside numbers leave through the workspace's own trunk. |
+| AudioSocket keepalive | Asterisk 22 drops an AudioSocket with no traffic for 2 s. The runtime sends 20 ms of silence every half second while it has nothing to say, starting the moment the socket is accepted (building the pipeline can take longer than 2 s). |
+
+Verified live, over SIP through Asterisk 22 with no API keys: a call to an
+employee, keypad `0` sent over SIP, the transfer rings an unregistered
+extension (`CHANUNAVAIL`), and the caller is back with the employee in the
+same conversation. Dial `603` with `DIAG_DTMF` set to script this. Rendered
+trunks appear in `pjsip show endpoints` after the ARI reload, with the
+`VAP_TRUNK` variable set. Asterisk moved from 20.6 (Ubuntu 24.04) to 22.5 LTS
+(Ubuntu 26.04) because 20.6 doesn't forward DTMF over AudioSocket.
+`scripts/telephony_check.py` passes on 22.
+
 ## Quick start
 
 ```bash
@@ -402,6 +439,7 @@ src/vap/worker.py    arq worker (knowledge syncs, profile drafts)
 src/vap/sims         scenarios, starter suites, promise check, text and SIP runners, run job
 src/vap/analytics    post-call analysis (QA, summary, labels), dashboard and usage queries
 src/vap/webhooks.py  signed deliveries with retries
+src/vap/telephony    ARI client, workspace trunks -> PJSIP config
 evals/knowledge      labelled retrieval set and results
 src/vap/voice        voice runtime: call setup, pipeline, tools, recorder, latency, server
 src/vap/core         DB engines (RLS tenant sessions), Dragonfly, event streams, tokens, UUIDv7

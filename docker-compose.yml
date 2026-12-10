@@ -47,6 +47,7 @@ services:
     env_file: .env
     volumes:
       - ./data/recordings:/var/spool/asterisk/recording
+      - ./data/asterisk:/var/lib/vap/asterisk:ro
     restart: unless-stopped
 
   voice:

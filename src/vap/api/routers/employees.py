@@ -345,7 +345,12 @@ async def delete_employee(
     employee_id: uuid.UUID, ctx: WorkspaceContext = require_role(Role.admin)
 ) -> None:
     emp = await _get_employee(ctx, employee_id)
-    await ctx.db.execute(delete(PhoneEndpoint).where(PhoneEndpoint.employee_id == emp.id))
+    # Its extension goes with it; phone numbers stay, unassigned (FK: SET NULL).
+    await ctx.db.execute(
+        delete(PhoneEndpoint).where(
+            PhoneEndpoint.employee_id == emp.id, PhoneEndpoint.kind == "extension"
+        )
+    )
     emp.published_version_id = None
     await ctx.db.flush()
     await ctx.db.delete(emp)

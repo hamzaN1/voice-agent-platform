@@ -27,7 +27,12 @@ def worker_settings() -> dict[str, Any]:
     return {
         "functions": [_wrap(n) for n in jobs.REGISTRY],
         # Every minute: re-queue webhook deliveries whose retry is overdue.
-        "cron_jobs": [cron(_wrap("retry_due_webhooks"), second=0, run_at_startup=True)],
+        "cron_jobs": [
+            cron(_wrap("retry_due_webhooks"), second=0, run_at_startup=True),
+            # Writes Asterisk's workspace trunk file if missing or stale (e.g. a
+            # fresh data volume); changes made in the app apply immediately.
+            cron(_wrap("apply_trunks"), minute=0, second=30, run_at_startup=True),
+        ],
         "redis_settings": RedisSettings.from_dsn(get_settings().redis_url),
         "max_jobs": 4,
         "job_timeout": 900,

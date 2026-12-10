@@ -29,6 +29,7 @@ from vap.models import (
     EmployeeStatus,
     EmployeeVersion,
     PhoneEndpoint,
+    SipTrunk,
     Workspace,
 )
 from vap.scheduling.scheduler import digits
@@ -55,6 +56,8 @@ class CallSetup:
     # Workspace settings read at call start (not cached, so changes apply at once).
     record: bool = False
     announce_recording: bool = False
+    # PJSIP endpoint of the workspace's own trunk, for transfers to outside numbers.
+    trunk_endpoint: str | None = None
 
     @property
     def tz(self) -> ZoneInfo:
@@ -77,17 +80,50 @@ async def invalidate_published(workspace_id: uuid.UUID, employee_id: uuid.UUID) 
     await get_redis().delete(published_cache_key(workspace_id, employee_id))
 
 
-async def route_extension(value: str) -> tuple[uuid.UUID, uuid.UUID] | None:
-    """Cross-tenant: which workspace and employee answer this number?"""
+def trunk_endpoint_name(workspace_id: uuid.UUID) -> str:
+    return f"trunk-{workspace_id.hex[:12]}"
+
+
+async def route_extension(value: str, trunk: str = "") -> tuple[uuid.UUID, uuid.UUID] | None:
+    """Cross-tenant: which workspace and employee answer this number?
+
+    ``trunk`` is the PJSIP endpoint a call arrived on (``VAP_TRUNK``). A
+    workspace's trunk only reaches that workspace's numbers, so one customer's
+    carrier can't ring another customer's employees. Calls with no workspace
+    trunk (internal phones, the platform trunk) route by number alone.
+    """
+    value = value.strip().lstrip("+")
     async with system_session() as s:
-        row = (
-            await s.execute(
-                select(PhoneEndpoint.workspace_id, PhoneEndpoint.employee_id).where(
-                    PhoneEndpoint.value == value
+        rows = list(
+            (
+                await s.execute(
+                    select(PhoneEndpoint.workspace_id, PhoneEndpoint.employee_id).where(
+                        PhoneEndpoint.value == value
+                    )
                 )
-            )
-        ).first()
+            ).all()
+        )
+        if not rows and trunk.startswith("trunk-") and len(value) >= 7:
+            # Carriers differ on country codes: match a DID on its last 10 digits,
+            # within the trunk's own workspace only.
+            rows = [
+                r
+                for r in (
+                    await s.execute(
+                        select(
+                            PhoneEndpoint.workspace_id,
+                            PhoneEndpoint.employee_id,
+                            PhoneEndpoint.value,
+                        ).where(PhoneEndpoint.kind == "did")
+                    )
+                ).all()
+                if r.value[-10:] == value[-10:] and trunk_endpoint_name(r.workspace_id) == trunk
+            ]
+    row = rows[0] if rows else None
     if not row or not row.employee_id:
+        return None
+    if trunk.startswith("trunk-") and trunk_endpoint_name(row.workspace_id) != trunk:
+        logger.warning(f"Call on {trunk} for {value}, which belongs to another workspace")
         return None
     return row.workspace_id, row.employee_id
 
@@ -209,6 +245,14 @@ async def start_conversation(
         ws_settings = (
             await s.execute(select(Workspace.settings).where(Workspace.id == setup.workspace_id))
         ).scalar_one_or_none() or {}
+        if setup.channel == "phone":
+            setup.trunk_endpoint = (
+                await s.execute(
+                    select(SipTrunk.workspace_id).where(
+                        SipTrunk.workspace_id == setup.workspace_id, SipTrunk.active
+                    )
+                )
+            ).scalar_one_or_none() and trunk_endpoint_name(setup.workspace_id)
         rec = ws_settings.get("recording") or {}
         setup.record = bool(rec.get("enabled")) and setup.channel != "simulation"
         setup.announce_recording = setup.record and bool(rec.get("announce", True))

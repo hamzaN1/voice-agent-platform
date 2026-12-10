@@ -40,6 +40,7 @@ from vap.core.db import tenant_session
 from vap.models import Conversation
 from vap.voice.bot import PHONE_RATES, WEB_RATES, ServiceFactory, default_services, run_call
 from vap.voice.providers import providers_configured
+from vap.voice.recorder import queue_analysis
 from vap.voice.setup import (
     CallSetup,
     load_draft,
@@ -53,10 +54,14 @@ DIAG_ECHO_EXTEN = "601"
 PENDING_TTL_S = 60
 
 
+MAX_RESUMES = 2  # unanswered transfers per call before giving up
+
+
 @dataclass
 class Pending:
     setup: CallSetup
     created: float
+    state: CallState | None = None  # set when a call comes back from a transfer
 
 
 async def run_echo(transport: AudioSocketTransport, call_id: str) -> None:
@@ -98,6 +103,7 @@ class VoiceServer:
         self.pending: dict[str, Pending] = {}  # conversation id -> setup, until audio connects
         self.echo_calls: set[str] = set()
         self.states: dict[str, CallState] = {}
+        self.setups: dict[str, CallSetup] = {}  # kept with states, for resuming a call
         self.tasks: set[asyncio.Task] = set()
         self._webrtc = None
         self.api = self._build_api()
@@ -127,14 +133,18 @@ class VoiceServer:
 
         @app.get("/asterisk/call-start", response_class=PlainTextResponse)
         async def call_start(
-            exten: str = "", caller: str = "", channel: str = "", uniqueid: str = ""
+            exten: str = "",
+            caller: str = "",
+            channel: str = "",
+            uniqueid: str = "",
+            trunk: str = "",
         ):
             self._expire_pending()
             if exten == DIAG_ECHO_EXTEN:
                 call_id = str(uuid.uuid4())
                 self.echo_calls.add(call_id)
                 return call_id
-            routed = await route_extension(exten)
+            routed = await route_extension(exten, trunk=trunk)
             setup = await load_published(*routed) if routed else None
             if not setup:
                 logger.info(f"call-start: nobody answers {exten}")
@@ -146,7 +156,7 @@ class VoiceServer:
                 from_number=caller or None,
                 to_number=exten,
                 asterisk_uniqueid=uniqueid or None,
-                meta={"sip_channel": channel},
+                meta={"sip_channel": channel, **({"trunk": trunk} if trunk else {})},
             )
             cid = str(setup.conversation_id)
             self.pending[cid] = Pending(setup, time.monotonic())
@@ -158,21 +168,38 @@ class VoiceServer:
             state = self.states.get(uuid)
             return state.next_action if state else "hangup"
 
+        @app.get("/asterisk/transfer-failed", response_class=PlainTextResponse)
+        async def transfer_failed(uuid: str, status: str = ""):
+            """Dial() ended unanswered: put the caller back with the employee.
+
+            Returns the conversation id to reconnect AudioSocket with, or ""
+            (the dialplan then plays "nobody is available" and hangs up).
+            """
+            state, setup = self.states.get(uuid), self.setups.get(uuid)
+            if not state or not setup or state.active or state.resumes >= MAX_RESUMES:
+                return ""
+            label = state.transfer_label
+            state.transfer_failed(status.upper())
+            self.pending[uuid] = Pending(setup, time.monotonic(), state)
+            logger.info(f"Conversation {uuid}: transfer to {label} {status}, back to the employee")
+            return uuid
+
         @app.get("/asterisk/call-end", response_class=PlainTextResponse)
         async def call_end(uuid: str, cause: str = ""):
             pending = self.pending.pop(uuid, None)
-            setup = pending.setup if pending else None
+            setup = pending.setup if pending else self.setups.get(uuid)
             state = self.states.get(uuid)
-            if setup is None and state is None:
+            if setup is None:
                 return "ok"
-            ws = setup.workspace_id if setup else getattr(state, "workspace_id", None)
-            if ws:
-                async with tenant_session(workspace_id=ws) as s:
-                    await s.execute(
-                        update(Conversation)
-                        .where(Conversation.id == uuid)
-                        .values(hangup_cause=cause or None)
-                    )
+            async with tenant_session(workspace_id=setup.workspace_id) as s:
+                await s.execute(
+                    update(Conversation)
+                    .where(Conversation.id == uuid)
+                    .values(hangup_cause=cause or None)
+                )
+            # Transferred calls are analysed here, once the transfer has played out.
+            if state and not state.active and state.next_action.startswith("transfer:"):
+                await queue_analysis(setup.workspace_id, setup.conversation_id)
             return "ok"
 
         @app.post("/voice/webrtc/offer")
@@ -226,10 +253,11 @@ class VoiceServer:
             raise HTTPException(500, "WebRTC negotiation failed")
         return answer
 
-    async def _run(self, transport, setup: CallSetup, rates) -> None:
+    async def _run(self, transport, setup: CallSetup, rates, state: CallState | None = None):
         cid = str(setup.conversation_id)
-        state = CallState()
+        state = state or CallState()
         self.states[cid] = state
+        self.setups[cid] = setup
         try:
             await run_call(
                 transport=transport,
@@ -242,8 +270,15 @@ class VoiceServer:
         except Exception:
             logger.exception(f"Conversation {cid} crashed")
         finally:
-            # Keep the state briefly: the dialplan asks call-next right after.
-            asyncio.get_running_loop().call_later(30, self.states.pop, cid, None)
+            # Keep the state for the dialplan's call-next, and through a transfer's
+            # ringing in case it comes back unanswered.
+            keep = 30 + (60 if state.next_action.startswith("transfer:") else 0)
+            asyncio.get_running_loop().call_later(keep, self._forget, cid, state)
+
+    def _forget(self, cid: str, state: CallState) -> None:
+        if self.states.get(cid) is state and not state.active and cid not in self.pending:
+            self.states.pop(cid, None)
+            self.setups.pop(cid, None)
 
     # -- AudioSocket --------------------------------------------------------------
     async def handle_connection(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
@@ -260,6 +295,7 @@ class VoiceServer:
             return
         call_id = str(first.uuid)
         conn = AudioSocketConnection(reader, writer, first.uuid)
+        conn.start_keepalive()
         transport = AudioSocketTransport(
             conn,
             AudioSocketParams(pipeline_in_sample_rate=self.settings.pipeline_in_sample_rate),
@@ -273,7 +309,7 @@ class VoiceServer:
             if not pending:
                 logger.warning(f"AudioSocket {peer}: unknown call {call_id}")
                 return
-            await self._run(transport, pending.setup, PHONE_RATES)
+            await self._run(transport, pending.setup, PHONE_RATES, pending.state)
         finally:
             await conn.close()
 

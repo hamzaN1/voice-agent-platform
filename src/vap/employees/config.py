@@ -78,6 +78,10 @@ class TransferSkill(BaseModel):
     type: Literal["transfer"] = "transfer"
     targets: list[TransferTarget] = Field(default_factory=list, max_length=10)
     when: list[str] = Field(default_factory=lambda: ["the caller asks for a person"], max_length=20)
+    # Keypad shortcut: pressing 0 at any time transfers to this target (its label).
+    press_zero: str | None = Field(default=None, max_length=60)
+    # How long a transfer rings before the caller comes back to the employee.
+    ring_seconds: int = Field(default=25, ge=10, le=60)
 
 
 LEAD_FIELDS = {
@@ -126,6 +130,9 @@ class Rules(BaseModel):
     always: list[str] = Field(default_factory=list, max_length=30)
     escalate_when: list[str] = Field(default_factory=list, max_length=30)
     max_call_minutes: int = Field(default=10, ge=1, le=60)
+    # Ask "are you still there?" after this much caller silence; hang up after a
+    # second one. 0 turns it off.
+    silence_timeout_s: int = Field(default=10, ge=0, le=60)
     after_hours: Literal["answer_normally", "take_message", "transfer"] = "answer_normally"
     extra_instructions: str = Field(default="", max_length=4000)
 
@@ -177,6 +184,16 @@ class EmployeeConfig(BaseModel):
         transfer = self.skill("transfer")
         if transfer and not transfer.targets:
             problems.append("Transfer is on, but no one to transfer to has been added.")
+        if (
+            transfer
+            and transfer.press_zero
+            and transfer.press_zero not in {t.label for t in transfer.targets}
+        ):
+            problems.append(
+                f"“Press 0” goes to {transfer.press_zero}, who isn't a transfer target."
+            )
+        if 0 < self.rules.silence_timeout_s < 5:
+            problems.append("Wait at least 5 seconds of silence before checking on the caller.")
         if self.rules.after_hours == "transfer" and not (transfer and transfer.targets):
             problems.append("After-hours calls are set to transfer, but transfer is not set up.")
         if self.rules.after_hours == "take_message" and not self.skill("take_message"):

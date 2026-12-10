@@ -82,7 +82,8 @@ def build_prompt(
     tools: list[dict],
     rubric: list[Criterion],
 ) -> str:
-    convo = "\n".join(f"{'Caller' if r == 'user' else 'AI'}: {t}" for r, t in lines)[:40_000]
+    who = {"user": "Caller", "assistant": "AI", "system": "(Call event)"}
+    convo = "\n".join(f"{who.get(r, 'AI')}: {t}" for r, t in lines)[:40_000]
     acts = "\n".join(
         f"- {t['name']}({t.get('args', {})}) -> {'ok' if t.get('ok') else 'FAILED'}: "
         f"{str(t.get('result'))[:300]}"

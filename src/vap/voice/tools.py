@@ -33,8 +33,38 @@ ENDING_TOOLS = {"end_call", "transfer_call"}
 class CallState:
     next_action: str = "hangup"  # what the dialplan does after AudioSocket returns
     transfer_to: str | None = None
+    transfer_label: str | None = None
     ended_by: str | None = None
     outcomes: list[str] = field(default_factory=list)
+    # Transfers that rang out; the employee won't try the same person again.
+    failed_transfers: list[str] = field(default_factory=list)
+    # Carried across a transfer that came back: the conversation so far, where
+    # turn numbering continues, and what the employee is told happened.
+    messages: list[dict[str, Any]] = field(default_factory=list)
+    next_turn_idx: int = 0
+    resume_note: str | None = None
+    resumes: int = 0
+    active: bool = False
+    started_at: float | None = None  # monotonic, first connect
+
+    def transfer_failed(self, status: str) -> None:
+        """The dialplan's Dial() ended without an answer: back to the employee."""
+        who = self.transfer_label or "That person"
+        if self.transfer_to:
+            self.failed_transfers.append(self.transfer_to)
+        if "transferred" in self.outcomes:
+            self.outcomes.remove("transferred")
+        why = {
+            "BUSY": "was busy",
+            "CONGESTION": "couldn't be reached",
+            "CHANUNAVAIL": "couldn't be reached",
+        }.get(status, "didn't answer")
+        self.resume_note = (
+            f"[System note: {who} {why}, so the caller is back with you. Apologise briefly, "
+            "then offer to take a message or help another way. Don't transfer to them again.]"
+        )
+        self.next_action, self.ended_by, self.transfer_to = "hangup", None, None
+        self.resumes += 1
 
     def outcome(self) -> str:
         for o in ("transferred", "booked", "cancelled", "lead", "message"):
@@ -231,11 +261,17 @@ class ToolRuntime:
         )
         if not match:
             raise BookingError(f"There's no one called {target} to transfer to.")
+        if match.number in self.state.failed_transfers:
+            raise BookingError(
+                f"{match.label} didn't pick up a moment ago. Offer to take a message instead."
+            )
         self.state.transfer_to = match.number
+        self.state.transfer_label = match.label
         self.state.ended_by = "transfer"
         self.state.outcomes.append("transferred")
         if self.setup.channel == "phone":
-            self.state.next_action = f"transfer:{match.number}"
+            ring = skill.ring_seconds if skill else 25
+            self.state.next_action = f"transfer:{ring}:{dial_string(match.number, self.setup)}"
             return {"ok": True, "transferring_to": match.label}
         # Browser test calls have no phone line to hand over: record and end.
         return {"ok": True, "transferring_to": match.label, "simulated": True}
@@ -269,6 +305,16 @@ def tools_schema(specs: list[ToolSpec]) -> ToolsSchema:
             for t in specs
         ]
     )
+
+
+def dial_string(number: str, setup: CallSetup) -> str:
+    """Asterisk Dial() target. Extensions ring locally; full numbers leave through
+    the workspace's own trunk, or the platform trunk if it has none."""
+    n = number.strip()
+    if n.startswith("+") or len(digits(n)) >= 7:
+        number = ("+" if n.startswith("+") else "") + digits(n)
+        return f"PJSIP/{number}@{setup.trunk_endpoint or 'trunk'}"
+    return f"PJSIP/{digits(n)}"
 
 
 def register_tools(llm: LLMService, runtime: ToolRuntime) -> None:

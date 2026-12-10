@@ -14,6 +14,7 @@ from vap.api.routers import (
     employees,
     knowledge,
     sims,
+    telephony,
     workspaces,
 )
 from vap.config import get_settings
@@ -44,6 +45,7 @@ def create_app() -> FastAPI:
         knowledge.router,
         sims.router,
         analytics.router,
+        telephony.router,
     ):
         app.include_router(r, prefix="/api")
 

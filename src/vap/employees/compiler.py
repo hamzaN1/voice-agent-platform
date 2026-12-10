@@ -321,6 +321,14 @@ def compile_employee(
                     "Tell the caller who you're transferring them to, then call "
                     "transfer_call in the same reply."
                 ]
+                + (
+                    [
+                        "Callers can press 0 on their keypad at any time to reach "
+                        f"{transfer.press_zero}."
+                    ]
+                    if transfer.press_zero
+                    else []
+                )
             )
         )
         tools.append(

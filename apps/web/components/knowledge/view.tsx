@@ -102,7 +102,7 @@ function SourceRow({ source: s, canEdit, onShowDocs }: { source: Source; canEdit
         <div className="mt-0.5 text-xs text-muted-foreground">
           {s.status === "ready" || s.last_synced_at ? (
             <button type="button" className="hover:underline" onClick={onShowDocs}>
-              {docs} {docs === 1 ? "document" : "documents"}, {String(s.stats.chunks ?? 0)} passages
+              {docs} {docs === 1 ? "document" : "documents"}, {String(s.stats.chunks ?? 0)} {s.stats.chunks === 1 ? "passage" : "passages"}
               {s.last_synced_at && ` · synced ${formatDateTime(s.last_synced_at, ws.timezone)}`}
             </button>
           ) : busy ? (
@@ -335,7 +335,7 @@ function DocumentsDialog({ source, onClose }: { source: Source | null; onClose: 
                 <div className="truncate font-medium">{d.title || d.url}</div>
                 <div className="truncate text-xs text-muted-foreground">{d.url}</div>
               </div>
-              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{d.chunks} passages</span>
+              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{d.chunks} {d.chunks === 1 ? "passage" : "passages"}</span>
             </li>
           ))}
         </ul>

@@ -68,4 +68,5 @@ def _load() -> None:
     import vap.analytics.service
     import vap.knowledge.service
     import vap.sims.service
+    import vap.telephony.trunks
     import vap.webhooks  # noqa: F401

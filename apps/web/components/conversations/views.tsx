@@ -32,6 +32,7 @@ const END_REASON: Record<string, string> = {
   agent: "Employee ended the call",
   transfer: "Transferred",
   max_length: "Time limit reached",
+  silence: "Caller went silent",
   unknown: "Unknown",
 };
 
@@ -205,19 +206,25 @@ export function ConversationDetailView() {
               {c.transcript.length === 0 && (
                 <p className="py-8 text-center text-sm text-muted-foreground">Nothing was said.</p>
               )}
-              {c.transcript.map((s, i) => (
-                <div
-                  key={i}
-                  className={cn(
-                    "max-w-[85%] rounded-2xl px-3 py-2 text-sm",
-                    s.role === "user"
-                      ? "justify-self-end rounded-br-sm bg-primary text-primary-foreground"
-                      : "justify-self-start rounded-bl-sm bg-muted",
-                  )}
-                >
-                  {s.text}
-                </div>
-              ))}
+              {c.transcript.map((s, i) =>
+                s.role === "system" ? (
+                  <p key={i} className="justify-self-center text-xs text-muted-foreground">
+                    {s.text}
+                  </p>
+                ) : (
+                  <div
+                    key={i}
+                    className={cn(
+                      "max-w-[85%] rounded-2xl px-3 py-2 text-sm",
+                      s.role === "user"
+                        ? "justify-self-end rounded-br-sm bg-primary text-primary-foreground"
+                        : "justify-self-start rounded-bl-sm bg-muted",
+                    )}
+                  >
+                    {s.text}
+                  </div>
+                ),
+              )}
             </CardContent>
           </Card>
         </TabsContent>

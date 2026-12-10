@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     secrets_key: str = ""
     # Development only: let webhooks target plain http (still public addresses only).
     allow_http_webhooks: bool = False
+    # Development only: allow SIP trunks on private addresses (a lab PBX).
+    allow_private_trunks: bool = False
 
     # Knowledge
     # fastembed = local BAAI/bge-small-en-v1.5 (CPU, no key); hash = lexical, for tests.

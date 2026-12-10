@@ -7,7 +7,17 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -97,3 +107,31 @@ class PhoneEndpoint(IdMixin, TimestampMixin, Base):
     employee_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("employees.id", ondelete="SET NULL"), index=True
     )
+
+
+class SipTrunk(IdMixin, TimestampMixin, Base):
+    """A workspace's own carrier connection: inbound DIDs and outbound transfers.
+
+    Rendered into Asterisk's PJSIP config by ``vap.telephony.trunks``; the
+    password is encrypted here and only decrypted to write that file.
+    """
+
+    __tablename__ = "sip_trunks"
+    __table_args__ = (UniqueConstraint("workspace_id", name="uq_sip_trunks_workspace"),)
+    workspace_id: Mapped[uuid.UUID] = _ws_fk()
+    host: Mapped[str] = mapped_column(String(253), nullable=False)
+    port: Mapped[int] = mapped_column(Integer, nullable=False, default=5060)
+    transport: Mapped[str] = mapped_column(String(8), nullable=False, default="udp")
+    username: Mapped[str] = mapped_column(String(80), nullable=False)
+    password_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    register: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # The number presented on outbound calls (E.164 digits), if the carrier needs one.
+    caller_id: Mapped[str | None] = mapped_column(String(20))
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    apply_error: Mapped[str | None] = mapped_column(Text)
+
+    @property
+    def endpoint(self) -> str:
+        """The PJSIP endpoint name (stable, unique, not guessable from the slug)."""
+        return f"trunk-{self.workspace_id.hex[:12]}"  # == voice.setup.trunk_endpoint_name

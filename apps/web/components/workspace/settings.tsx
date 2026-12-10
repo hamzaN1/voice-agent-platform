@@ -19,6 +19,7 @@ import { atLeast, keys, toastError, useMe, type Role } from "@/lib/queries";
 import { formatDateTime } from "@/lib/utils";
 import { useCurrentWorkspace } from "./context";
 import { CallSettings, UsageView, WebhookSettings } from "./settings-calls";
+import { PhoneSettings } from "./settings-phone";
 import { PageHeader } from "./shell";
 
 const ROLES: { value: Role; label: string; help: string }[] = [
@@ -39,6 +40,7 @@ export function SettingsView() {
           <TabsTrigger value="general">General</TabsTrigger>
           <TabsTrigger value="members">Members</TabsTrigger>
           <TabsTrigger value="calls">Calls</TabsTrigger>
+          <TabsTrigger value="phone">Phone</TabsTrigger>
           {isAdmin && <TabsTrigger value="webhooks">Webhooks</TabsTrigger>}
           <TabsTrigger value="usage">Usage</TabsTrigger>
           {isAdmin && <TabsTrigger value="activity">Activity</TabsTrigger>}
@@ -51,6 +53,9 @@ export function SettingsView() {
         </TabsContent>
         <TabsContent value="calls">
           <CallSettings />
+        </TabsContent>
+        <TabsContent value="phone">
+          <PhoneSettings />
         </TabsContent>
         {isAdmin && (
           <TabsContent value="webhooks">

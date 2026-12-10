@@ -1,8 +1,9 @@
-# Asterisk 20 LTS from Ubuntu 24.04 packages. The distro build ships
+# Asterisk 22 LTS from Ubuntu 26.04 packages (22 forwards caller keypad
+# presses over AudioSocket; 20.6 in Ubuntu 24.04 drops them). The distro build ships
 # app_audiosocket / chan_audiosocket, res_pjsip, res_ari, app_mixmonitor and
 # func_curl, which is everything this project needs, without compiling
 # Asterisk from source.
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \

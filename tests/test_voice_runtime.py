@@ -1,6 +1,7 @@
 """Voice runtime against Postgres: routing, tools, and a full phone call (fake AI)."""
 
 import asyncio
+import contextlib
 import uuid
 import wave
 from datetime import datetime
@@ -25,7 +26,9 @@ from vap.voice.tools import CallState, ToolRuntime
 pytestmark = pytest.mark.db
 
 
-async def _published_employee(make_client, role="appointment_setter", transfer=False):
+async def _published_employee(
+    make_client, role="appointment_setter", transfer=False, press_zero=False
+):
     c = make_client()
     await signup(c, "Ada", f"ada-{uuid.uuid4().hex[:6]}@example.com")
     ws = await new_workspace(c, "Maple Grove Dental", timezone="America/New_York")
@@ -37,6 +40,8 @@ async def _published_employee(make_client, role="appointment_setter", transfer=F
         for s in cfg["skills"]:
             if s["type"] == "transfer":
                 s["targets"] = [{"label": "Front desk", "number": "6002"}]
+                if press_zero:
+                    s["press_zero"] = "Front desk"
         await c.patch(f"{base}/employees/{emp['id']}", json={"config": cfg})
     r = await c.post(f"{base}/employees/{emp['id']}/publish", json={})
     assert r.status_code == 200, r.text
@@ -94,7 +99,7 @@ async def test_tool_runtime_records_everything(make_client):
     assert "no one called" in res["error"]
     res = await rt.call("transfer_call", {"target": "front desk", "reason": "asked for a person"})
     assert res == {"ok": True, "transferring_to": "Front desk"}
-    assert state.next_action == "transfer:6002" and state.outcome() == "transferred"
+    assert state.next_action == "transfer:25:PJSIP/6002" and state.outcome() == "transferred"
     await recorder.finish(outcome=state.outcome(), end_reason="transfer")
 
     async with tenant_session(workspace_id=ws_id) as s:
@@ -221,4 +226,150 @@ async def test_webrtc_offer_rejects_bad_tokens(make_client):
         "/voice/webrtc/offer", json={**body, "token": tokens.sign({"kind": "other"})}
     )
     assert r.status_code == 401
+    await http.aclose()
+
+
+# -- phase 7: keypad, transfer fallback, silence, time limit -------------------------------------
+class _Call:
+    """One AudioSocket leg into a VoiceServer, reading (and discarding) its audio."""
+
+    def __init__(self, server, conv_id: str):
+        self.server, self.conv_id = server, conv_id
+        self.bytes = 0
+
+    async def __aenter__(self):
+        self.tcp = await asyncio.start_server(self.server.handle_connection, "127.0.0.1", 0)
+        port = self.tcp.sockets[0].getsockname()[1]
+        self.reader, self.writer = await asyncio.open_connection("127.0.0.1", port)
+        self.writer.write(protocol.encode_uuid(uuid.UUID(self.conv_id)))
+        await self.writer.drain()
+        self.drain = asyncio.create_task(self._drain())
+        return self
+
+    async def _drain(self):
+        while (m := await protocol.read_message(self.reader)) is not None:
+            if m.kind == Kind.AUDIO:
+                self.bytes += len(m.payload)
+
+    async def heard(self, n: int, within: float = 6):
+        for _ in range(int(within * 20)):
+            if self.bytes >= n:
+                return
+            await asyncio.sleep(0.05)
+        raise AssertionError(f"heard {self.bytes} bytes, wanted {n}")
+
+    async def send(self, data: bytes):
+        self.writer.write(data)
+        await self.writer.drain()
+
+    async def __aexit__(self, *exc):
+        with contextlib.suppress(Exception):
+            self.writer.close()
+        self.drain.cancel()
+        self.tcp.close()
+
+
+async def _ended(ws_id, conv_id: str, within: float = 15) -> Conversation:
+    for _ in range(int(within * 10)):
+        async with tenant_session(workspace_id=ws_id) as s:
+            conv = await s.get(Conversation, uuid.UUID(conv_id))
+            if conv.ended_at:
+                return conv
+        await asyncio.sleep(0.1)
+    raise AssertionError("call didn't end")
+
+
+async def _wait(cond, within: float = 10):
+    for _ in range(int(within * 20)):
+        if cond():
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("condition not met")
+
+
+async def test_press_zero_and_unanswered_transfer_comes_back(make_client):
+    from fakes import FakeServices
+
+    c, base, ws_id, emp = await _published_employee(
+        make_client, role="receptionist", transfer=True, press_zero=True
+    )
+    fakes = FakeServices()
+    server = VoiceServer(get_settings(), services=fakes)
+    http = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.api), base_url="http://v")
+    conv_id = (
+        await http.get(
+            "/asterisk/call-start", params={"exten": emp["extension"], "caller": "5550101234"}
+        )
+    ).text
+
+    async with _Call(server, conv_id) as call:
+        await call.heard(320 * 10)
+        await call.send(protocol.encode_dtmf("0"))
+        conv = await _ended(ws_id, conv_id)
+    assert conv.end_reason == "transfer" and conv.outcome == "transferred"
+    assert fakes.created[0].tts.spoken[-1] == "Putting you through to Front desk now."
+    nxt = (await http.get("/asterisk/call-next", params={"uuid": conv_id})).text
+    assert nxt == "transfer:25:PJSIP/6002"
+    # Not analysed yet: the transfer might come back.
+    assert (await c.get(f"{base}/conversations/{conv_id}/analysis")).json() is None
+
+    # Nobody picks up: the caller is back with the employee, who is told why.
+    r = await http.get("/asterisk/transfer-failed", params={"uuid": conv_id, "status": "NOANSWER"})
+    assert r.text == conv_id
+    async with _Call(server, conv_id) as call:
+        await _wait(lambda: len(fakes.created) == 2 and fakes.created[1].llm.contexts >= 1)
+        # Pressing 0 again doesn't ring the same person.
+        await call.send(protocol.encode_dtmf("0"))
+        await _wait(lambda: "Sorry, Front desk isn't available." in fakes.created[1].tts.spoken)
+        # Other digits go to the employee as one entry.
+        await call.send(protocol.encode_dtmf("4") + protocol.encode_dtmf("2"))
+        await _wait(lambda: fakes.created[1].llm.contexts >= 2, within=5)
+        await call.send(protocol.encode_hangup())
+        await asyncio.sleep(0.5)
+    conv = await _ended(ws_id, conv_id)
+    assert conv.end_reason == "caller" and conv.outcome != "transferred"
+    assert (await http.get("/asterisk/call-end", params={"uuid": conv_id})).text == "ok"
+
+    detail = (await c.get(f"{base}/conversations/{conv_id}")).json()
+    roles = [(t["role"], t["text"]) for t in detail["transcript"]]
+    assert ("system", "Front desk didn't answer") in roles
+    assert ("user", "(keypad) 42") in roles
+    names = [t["name"] for t in detail["tool_calls"]]
+    assert names == ["transfer_call", "transfer_call"] and not detail["tool_calls"][1]["ok"]
+    idx = [t["idx"] for t in detail["turns"]]
+    assert idx == sorted(set(idx))  # numbering continued across both legs
+    analysis = (await c.get(f"{base}/conversations/{conv_id}/analysis")).json()
+    assert analysis and analysis["status"] in ("done", "partial")
+    # Twice is the limit.
+    server.states[conv_id].resumes = 2
+    r = await http.get("/asterisk/transfer-failed", params={"uuid": conv_id, "status": "BUSY"})
+    assert r.text == ""
+    await http.aclose()
+
+
+async def test_silence_check_in_recording_notice_and_time_limit(make_client):
+    from fakes import FakeServices
+    from vap.voice.bot import RECORDING_NOTICE, SILENCE_GOODBYE, STILL_THERE, TIME_UP
+
+    c, base, ws_id, emp = await _published_employee(make_client)
+    await c.put(f"{base}/recording-settings", json={"enabled": True, "announce": True})
+    fakes = FakeServices()
+    server = VoiceServer(get_settings(), services=fakes)
+    http = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.api), base_url="http://v")
+
+    conv_id = (await http.get("/asterisk/call-start", params={"exten": emp["extension"]})).text
+    server.pending[conv_id].setup.config.rules.silence_timeout_s = 1
+    async with _Call(server, conv_id):
+        conv = await _ended(ws_id, conv_id, within=20)
+    spoken = fakes.created[0].tts.spoken
+    assert spoken[0] == RECORDING_NOTICE and spoken[1].startswith("Thanks for calling")
+    assert STILL_THERE in spoken and spoken[-1] == SILENCE_GOODBYE
+    assert conv.end_reason == "silence"
+
+    conv_id = (await http.get("/asterisk/call-start", params={"exten": emp["extension"]})).text
+    rules = server.pending[conv_id].setup.config.rules
+    rules.silence_timeout_s, rules.max_call_minutes = 0, 3 / 60  # a three-second call
+    async with _Call(server, conv_id):
+        conv = await _ended(ws_id, conv_id, within=40)
+    assert fakes.created[1].tts.spoken[-1] == TIME_UP and conv.end_reason == "max_length"
     await http.aclose()

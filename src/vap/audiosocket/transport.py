@@ -25,6 +25,13 @@ so sending TTS audio faster than real time would overrun the caller's jitter
 buffer. Output frames are therefore paced on a monotonic clock, 20 ms apart.
 Pacing also keeps barge-in tight: at most one frame is "in flight" when an
 interruption arrives, instead of seconds of pre-sent audio.
+
+Keepalive
+---------
+Asterisk 22's AudioSocket() hangs up after 2 s with no frames in either
+direction. RTP from a phone normally keeps it busy, but not a caller on mute
+with silence suppression, or a local channel. When the employee has nothing
+to say, a 20 ms frame of silence goes out every half second.
 """
 
 from __future__ import annotations
@@ -67,6 +74,10 @@ class AudioSocketParams(TransportParams):
     pipeline_in_sample_rate: int = AUDIOSOCKET_RATE
 
 
+KEEPALIVE_S = 0.5
+SILENCE_FRAME = b"\x00" * protocol.FRAME_BYTES
+
+
 class AudioSocketConnection:
     """The TCP stream of one AudioSocket session, shared by input and output."""
 
@@ -81,6 +92,20 @@ class AudioSocketConnection:
         self.call_uuid = call_uuid
         self._closed = False
         self._write_lock = asyncio.Lock()
+        self._last_send = time.monotonic()
+        self._keepalive: asyncio.Task | None = None
+
+    def start_keepalive(self) -> None:
+        """Silence every half second while nothing else is sent (see Keepalive).
+        Starts at accept time: building the pipeline can take longer than 2 s."""
+        if self._keepalive is None:
+            self._keepalive = asyncio.create_task(self._keepalive_loop())
+
+    async def _keepalive_loop(self) -> None:
+        while not self.closed:
+            await asyncio.sleep(KEEPALIVE_S)
+            if time.monotonic() - self._last_send >= KEEPALIVE_S:
+                await self.send(protocol.encode_audio(SILENCE_FRAME))
 
     @property
     def closed(self) -> bool:
@@ -93,6 +118,7 @@ class AudioSocketConnection:
             async with self._write_lock:
                 self.writer.write(data)
                 await self.writer.drain()
+            self._last_send = time.monotonic()
             return True
         except (ConnectionError, OSError) as e:
             logger.debug(f"AudioSocket {self.call_uuid}: send failed ({e})")
@@ -107,6 +133,8 @@ class AudioSocketConnection:
         await self.close()
 
     async def close(self):
+        if self._keepalive and self._keepalive is not asyncio.current_task():
+            self._keepalive.cancel()
         if self._closed:
             return
         self._closed = True

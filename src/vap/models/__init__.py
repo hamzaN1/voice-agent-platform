@@ -6,6 +6,7 @@ from vap.models.business import (
     EmployeeStatus,
     EmployeeVersion,
     PhoneEndpoint,
+    SipTrunk,
 )
 from vap.models.calls import (
     Appointment,
@@ -42,6 +43,7 @@ TENANT_TABLES = [
     "conversation_analyses",
     "webhooks",
     "webhook_deliveries",
+    "sip_trunks",
 ]
 
 __all__ = [
@@ -68,6 +70,7 @@ __all__ = [
     "SimRun",
     "SimScenario",
     "SimSuite",
+    "SipTrunk",
     "ToolCall",
     "TranscriptSegment",
     "Turn",

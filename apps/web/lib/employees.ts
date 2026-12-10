@@ -87,7 +87,7 @@ export function defaultSkill(type: SkillType): Skill {
     case "take_message":
       return { type, urgent_keywords: [] };
     case "transfer":
-      return { type, targets: [], when: ["the caller asks for a person"] };
+      return { type, targets: [], when: ["the caller asks for a person"], press_zero: null, ring_seconds: 25 };
     case "lead_capture":
       return { type, fields: ["name", "phone", "need"] };
     case "knowledge":

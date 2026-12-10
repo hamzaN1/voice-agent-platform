@@ -97,13 +97,14 @@ class TurnLatencyObserver(BaseObserver):
         self,
         on_turn: Callable[[dict[str, Any]], None],
         clock: Callable[[], float] = time.time,
+        first_idx: int = 0,
     ):
         super().__init__()
         self._on_turn = on_turn
         self._clock = clock
         self._seen: deque[int] = deque(maxlen=512)
         self._seen_set: set[int] = set()
-        self._next_idx = 0
+        self._next_idx = first_idx
         self._turn: Turn | None = None
         self._pending_speech_end: float | None = None
         self._pending_user: list[str] = []
@@ -111,6 +112,11 @@ class TurnLatencyObserver(BaseObserver):
         self._bot_speaking = False
         self.turns: list[dict[str, Any]] = []
         self.start_greeting()
+
+    @property
+    def next_idx(self) -> int:
+        """The index the next turn would get (a resumed call continues from here)."""
+        return self._next_idx
 
     # -- lifecycle -----------------------------------------------------------
     def start_greeting(self):

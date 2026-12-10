@@ -1022,6 +1022,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{slug}/sip-trunk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Trunk */
+        get: operations["get_trunk_api_w__slug__sip_trunk_get"];
+        /** Put Trunk */
+        put: operations["put_trunk_api_w__slug__sip_trunk_put"];
+        post?: never;
+        /** Delete Trunk */
+        delete: operations["delete_trunk_api_w__slug__sip_trunk_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{slug}/phone-numbers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Numbers */
+        get: operations["list_numbers_api_w__slug__phone_numbers_get"];
+        put?: never;
+        /** Add Number */
+        post: operations["add_number_api_w__slug__phone_numbers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{slug}/phone-numbers/{number_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Number */
+        delete: operations["remove_number_api_w__slug__phone_numbers__number_id__delete"];
+        options?: never;
+        head?: never;
+        /** Assign Number */
+        patch: operations["assign_number_api_w__slug__phone_numbers__number_id__patch"];
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -1778,6 +1833,35 @@ export interface components {
             created_at: string;
             role: components["schemas"]["Role"];
         };
+        /** NumberIn */
+        NumberIn: {
+            /** Number */
+            number: string;
+            /** Employee Id */
+            employee_id?: string | null;
+        };
+        /** NumberOut */
+        NumberOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "did" | "extension";
+            /** Number */
+            number: string;
+            /** Employee Id */
+            employee_id: string | null;
+        };
+        /** NumberPatch */
+        NumberPatch: {
+            /** Employee Id */
+            employee_id: string | null;
+        };
         /** Persona */
         Persona: {
             /**
@@ -1921,6 +2005,11 @@ export interface components {
              * @default 10
              */
             max_call_minutes: number;
+            /**
+             * Silence Timeout S
+             * @default 10
+             */
+            silence_timeout_s: number;
             /**
              * After Hours
              * @default answer_normally
@@ -2284,6 +2373,13 @@ export interface components {
             targets?: components["schemas"]["TransferTarget"][];
             /** When */
             when?: string[];
+            /** Press Zero */
+            press_zero?: string | null;
+            /**
+             * Ring Seconds
+             * @default 25
+             */
+            ring_seconds: number;
         };
         /** TransferTarget */
         TransferTarget: {
@@ -2294,6 +2390,61 @@ export interface components {
              * @description Extension or E.164 number
              */
             number: string;
+        };
+        /** TrunkIn */
+        TrunkIn: {
+            /** Host */
+            host: string;
+            /**
+             * Port
+             * @default 5060
+             */
+            port: number;
+            /**
+             * Transport
+             * @default udp
+             * @enum {string}
+             */
+            transport: "udp" | "tcp";
+            /** Username */
+            username: string;
+            /** Password */
+            password?: string | null;
+            /**
+             * Register
+             * @default true
+             */
+            register: boolean;
+            /** Caller Id */
+            caller_id?: string | null;
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+        };
+        /** TrunkOut */
+        TrunkOut: {
+            /** Host */
+            host: string;
+            /** Port */
+            port: number;
+            /** Transport */
+            transport: string;
+            /** Username */
+            username: string;
+            /** Register */
+            register?: boolean;
+            /** Caller Id */
+            caller_id: string | null;
+            /** Active */
+            active: boolean;
+            /** Endpoint */
+            endpoint: string;
+            /** Applied At */
+            applied_at: string | null;
+            /** Apply Error */
+            apply_error: string | null;
         };
         /** TurnOut */
         TurnOut: {
@@ -5045,6 +5196,247 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_trunk_api_w__slug__sip_trunk_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: {
+                vap_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrunkOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_trunk_api_w__slug__sip_trunk_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: {
+                vap_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrunkIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrunkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_trunk_api_w__slug__sip_trunk_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: {
+                vap_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_numbers_api_w__slug__phone_numbers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: {
+                vap_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NumberOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_number_api_w__slug__phone_numbers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: {
+                vap_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NumberIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NumberOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_number_api_w__slug__phone_numbers__number_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number_id: string;
+                slug: string;
+            };
+            cookie?: {
+                vap_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assign_number_api_w__slug__phone_numbers__number_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number_id: string;
+                slug: string;
+            };
+            cookie?: {
+                vap_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NumberPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NumberOut"];
                 };
             };
             /** @description Validation Error */

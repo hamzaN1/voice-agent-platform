@@ -17,6 +17,7 @@ calls (WebRTC, 16 kHz in / 24 kHz out); only the transport and rates differ.
 
 from __future__ import annotations
 
+import asyncio
 import time
 import wave
 from collections.abc import Awaitable, Callable
@@ -26,7 +27,13 @@ from pathlib import Path
 from loguru import logger
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
-from pipecat.frames.frames import TTSSpeakFrame
+from pipecat.frames.frames import (
+    EndWorkerFrame,
+    InterruptionWorkerFrame,
+    LLMMessagesAppendFrame,
+    LLMRunFrame,
+    TTSSpeakFrame,
+)
 from pipecat.observers.base_observer import BaseObserver
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
@@ -45,6 +52,7 @@ from pipecat.workers.runner import WorkerRunner
 from vap.config import Settings, get_settings
 from vap.employees.compiler import runtime_context
 from vap.scheduling.scheduler import Clock
+from vap.voice.keypad import Keypad
 from vap.voice.latency import TurnLatencyObserver
 from vap.voice.providers import create_llm, create_stt, create_tts, llm_label
 from vap.voice.recorder import Recorder
@@ -52,6 +60,15 @@ from vap.voice.setup import CallSetup
 from vap.voice.tools import CallState, ToolRuntime, register_tools, tools_schema
 
 VAD_STOP_SECS = 0.2
+
+RECORDING_NOTICE = "Just so you know, this call is recorded."
+STILL_THERE = "Are you still there?"
+SILENCE_GOODBYE = "I'll let you go for now. Feel free to call back any time. Goodbye."
+TIME_UP = (
+    "I'm sorry, we've reached the time limit for this call, so I need to let you go. "
+    "Please call back if there's anything else. Goodbye."
+)
+HARD_STOP_GRACE_S = 20
 
 
 @dataclass(frozen=True)
@@ -94,9 +111,10 @@ def recording_path(setup: CallSetup) -> Path:
     return Path(str(setup.workspace_id)) / f"{setup.conversation_id}.wav"
 
 
-def _recording_processor(setup: CallSetup, recorder: Recorder) -> FrameProcessor:
+def _recording_processor(setup: CallSetup, recorder: Recorder, append: bool) -> FrameProcessor:
     """Stereo WAV: caller on the left channel, the employee on the right, so
-    each side can be reviewed (and transcribed) on its own."""
+    each side can be reviewed (and transcribed) on its own. A call that comes
+    back from an unanswered transfer is appended to the same file."""
     from pipecat.processors.audio.audio_buffer_processor import AudioBufferProcessor
 
     buf = AudioBufferProcessor(num_channels=2, auto_start_recording=True)
@@ -108,6 +126,10 @@ def _recording_processor(setup: CallSetup, recorder: Recorder) -> FrameProcessor
             return
         path = get_settings().recordings_dir / rel
         path.parent.mkdir(parents=True, exist_ok=True)
+        if append and path.exists():
+            with wave.open(str(path), "rb") as old:
+                if old.getframerate() == sample_rate and old.getnchannels() == num_channels:
+                    audio = old.readframes(old.getnframes()) + audio
         with wave.open(str(path), "wb") as w:
             w.setnchannels(num_channels)
             w.setsampwidth(2)
@@ -158,14 +180,26 @@ async def run_call(
     runtime = ToolRuntime(setup, state, recorder, clock)
     register_tools(svc.llm, runtime)
 
+    rules = setup.config.rules
     greeting = setup.compiled.greeting
-    context = LLMContext(tools=tools_schema(setup.compiled.tools))
-    context.add_message({"role": "assistant", "content": greeting})
+    resume_note, state.resume_note = state.resume_note, None
+    if resume_note:
+        # Back from a transfer nobody answered: same conversation, the employee
+        # is told what happened and speaks first.
+        context = LLMContext(
+            messages=[*state.messages, {"role": "user", "content": resume_note}],
+            tools=tools_schema(setup.compiled.tools),
+        )
+        recorder.transcript("system", resume_note.removeprefix("[System note: ").split(",")[0])
+    else:
+        context = LLMContext(tools=tools_schema(setup.compiled.tools))
+        context.add_message({"role": "assistant", "content": greeting})
 
     user_agg, assistant_agg = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
             vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=VAD_STOP_SECS)),
+            user_idle_timeout=float(rules.silence_timeout_s),
         ),
     )
 
@@ -177,12 +211,53 @@ async def run_call(
             f"{' (interrupted)' if rec['interrupted'] else ''}"
         )
 
-    latency = TurnLatencyObserver(on_turn=on_turn)
+    latency = TurnLatencyObserver(on_turn=on_turn, first_idx=state.next_turn_idx)
+    worker: PipelineWorker  # assigned below; the handlers run once it exists
 
-    recording = _recording_processor(setup, recorder) if setup.record else None
+    async def say_and_end(text: str) -> None:
+        await worker.queue_frames(
+            [
+                InterruptionWorkerFrame(),
+                TTSSpeakFrame(text, append_to_context=False),
+                EndWorkerFrame(),
+            ]
+        )
+
+    transfer = setup.config.skill("transfer")
+    press_zero = transfer.press_zero if transfer and "transfer_call" in runtime.specs else None
+
+    async def on_zero() -> None:
+        result = await runtime.call(
+            "transfer_call", {"target": press_zero, "reason": "The caller pressed 0"}
+        )
+        if "error" in result:
+            await worker.queue_frames(
+                [InterruptionWorkerFrame(), TTSSpeakFrame(f"Sorry, {press_zero} isn't available.")]
+            )
+            return
+        logger.info(f"Conversation {conv_id}: caller pressed 0 for {press_zero}")
+        await say_and_end(f"Putting you through to {press_zero} now.")
+
+    async def on_digits(entry: str) -> None:
+        recorder.transcript("user", f"(keypad) {entry}")
+        await worker.queue_frames(
+            [
+                LLMMessagesAppendFrame(
+                    [{"role": "user", "content": f"[The caller typed {entry} on their keypad]"}],
+                    run_llm=True,
+                )
+            ]
+        )
+
+    keypad = Keypad(on_zero=on_zero if press_zero else None, on_digits=on_digits)
+
+    recording = (
+        _recording_processor(setup, recorder, append=state.resumes > 0) if setup.record else None
+    )
     pipeline = Pipeline(
         [
             transport.input(),
+            keypad,
             *(extra_processors or []),
             svc.stt,
             user_agg,
@@ -193,7 +268,12 @@ async def run_call(
             assistant_agg,
         ]
     )
-    max_secs = setup.config.rules.max_call_minutes * 60 + 60  # hard stop after a grace minute
+    if state.started_at is None:
+        state.started_at = time.monotonic()
+    # The limit covers the whole call, including time before a transfer came back.
+    max_secs = rules.max_call_minutes * 60 - (time.monotonic() - state.started_at)
+    if state.resumes:
+        max_secs = max(30.0, max_secs)  # time to say goodbye after a failed transfer
     worker = PipelineWorker(
         pipeline,
         params=PipelineParams(
@@ -219,8 +299,33 @@ async def run_call(
     @transport.event_handler("on_client_connected")
     async def _connected(_transport, *_args):
         latency.start_greeting()
+        if resume_note:
+            await worker.queue_frames([LLMRunFrame()])
+            return
+        frames = []
+        if setup.announce_recording:
+            frames.append(TTSSpeakFrame(RECORDING_NOTICE, append_to_context=False))
         # Fixed greeting via TTS only: no LLM round trip before the first words.
-        await worker.queue_frames([TTSSpeakFrame(greeting, append_to_context=False)])
+        frames.append(TTSSpeakFrame(greeting, append_to_context=False))
+        await worker.queue_frames(frames)
+
+    # Silence: one check-in, then a polite goodbye. Speaking resets the count.
+    quiet = {"checks": 0}
+
+    @user_agg.event_handler("on_user_turn_idle")
+    async def _idle(_agg, *_args):
+        quiet["checks"] += 1
+        if quiet["checks"] == 1:
+            logger.info(f"Conversation {conv_id}: caller silent, checking in")
+            await worker.queue_frames([TTSSpeakFrame(STILL_THERE)])
+            return
+        logger.info(f"Conversation {conv_id}: caller still silent, ending")
+        state.ended_by = state.ended_by or "silence"
+        await say_and_end(SILENCE_GOODBYE)
+
+    @user_agg.event_handler("on_user_turn_started")
+    async def _spoke(_agg, *_args):
+        quiet["checks"] = 0
 
     @transport.event_handler("on_client_disconnected")
     async def _disconnected(_transport, *_args):
@@ -230,26 +335,31 @@ async def run_call(
         await worker.cancel()
 
     async def _watchdog():
-        import asyncio
-
         await asyncio.sleep(max_secs)
         logger.warning(f"Conversation {conv_id}: max call length reached")
         state.ended_by = state.ended_by or "max_length"
+        await say_and_end(TIME_UP)
+        await asyncio.sleep(HARD_STOP_GRACE_S)
         await worker.cancel()
-
-    import asyncio
 
     watchdog = asyncio.create_task(_watchdog())
     runner = WorkerRunner(handle_sigint=False)
+    state.active = True
     try:
         await runner.add_workers(worker)
         await runner.run()
     finally:
         watchdog.cancel()
         latency.flush()
+        state.active = False
+        state.messages = list(context.get_messages())
+        state.next_turn_idx = latency.next_idx
         if recording:
             await recording.stop_recording()  # no-op if End/Cancel already flushed it
+        # A transfer may still come back (no answer); analysis waits for the
+        # dialplan's hangup in that case, so the call is analysed once, whole.
         await recorder.finish(
+            analyze=not state.next_action.startswith("transfer:"),
             end_reason=state.ended_by or "unknown",
             outcome=state.outcome(),
             next_action=state.next_action,
