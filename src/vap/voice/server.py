@@ -55,6 +55,7 @@ PENDING_TTL_S = 60
 
 
 MAX_RESUMES = 2  # unanswered transfers per call before giving up
+RESUME_WAIT_S = 5.0
 
 
 @dataclass
@@ -176,6 +177,13 @@ class VoiceServer:
             (the dialplan then plays "nobody is available" and hangs up).
             """
             state, setup = self.states.get(uuid), self.setups.get(uuid)
+            # The socket closes before the pipeline has finished saving, and a
+            # Dial() that fails at once (unregistered phone) reports back within
+            # milliseconds: let the first leg finish before resuming.
+            for _ in range(int(RESUME_WAIT_S / 0.05)):
+                if not state or not state.active:
+                    break
+                await asyncio.sleep(0.05)
             if not state or not setup or state.active or state.resumes >= MAX_RESUMES:
                 return ""
             label = state.transfer_label

@@ -39,7 +39,7 @@ Fictional business, captured from the running stack (`docker compose up`).
 flowchart LR
     phone["Softphone / SIP trunk"] -- "SIP + RTP (G.711 µ-law)" --> ast
     subgraph docker["docker compose (host network)"]
-      ast["Asterisk 22<br/>PJSIP, dialplan"]
+      ast["Asterisk 22.11<br/>PJSIP, dialplan"]
       subgraph agent["voice runtime (Python)"]
         api["HTTP API<br/>call-start / call-next / call-end<br/>WebRTC test calls"]
         tcp["AudioSocket server<br/>(custom Pipecat transport)"]
@@ -367,14 +367,32 @@ the real pipeline (fake STT/LLM/TTS).
 | Numbers (DIDs) | Global and unique, each mapped to an employee or to nobody (“not in service”). Calls arrive in `[from-trunk]`. Each workspace trunk tags its calls with `VAP_TRUNK`, and the runtime routes a workspace's trunk only to that workspace's numbers, so one tenant's carrier can't ring another tenant's employees. Carriers that send national format (`5550100142` for `+15550100142`) are matched on the last 10 digits, within the trunk's workspace only. Transfers to outside numbers leave through the workspace's own trunk. |
 | AudioSocket keepalive | Asterisk 22 drops an AudioSocket with no traffic for 2 s. The runtime sends 20 ms of silence every half second while it has nothing to say, starting the moment the socket is accepted (building the pipeline can take longer than 2 s). |
 
-Verified live, over SIP through Asterisk 22 with no API keys: a call to an
-employee, keypad `0` sent over SIP, the transfer rings an unregistered
-extension (`CHANUNAVAIL`), and the caller is back with the employee in the
-same conversation. Dial `603` with `DIAG_DTMF` set to script this. Rendered
-trunks appear in `pjsip show endpoints` after the ARI reload, with the
-`VAP_TRUNK` variable set. Asterisk moved from 20.6 (Ubuntu 24.04) to 22.5 LTS
-(Ubuntu 26.04) because 20.6 doesn't forward DTMF over AudioSocket.
-`scripts/telephony_check.py` passes on 22.
+### Asterisk 22.11.0 LTS
+
+The image compiles Asterisk **22.11.0** from the official release tarball
+(SHA-256 pinned, bundled pjproject) in a two-stage build. The runtime stage
+installs only the libraries the built binaries link (found with `ldd`), and
+the build fails if any module the project relies on is missing. 22.x is
+required because 20.6 (the Ubuntu 24.04 package) doesn't forward DTMF over
+AudioSocket. Distro packages lag behind (Ubuntu 26.04 ships 22.5), hence the
+source build. CI caches the compile layers.
+
+Rerun on 22.11.0, all passing, with no API keys:
+
+| Check | Result |
+|---|---|
+| Config boot (CI checks): endpoints, dialplan, AudioSocket, `func_curl`, ARI | pass |
+| `telephony_check.py`: SIP loopback → AudioSocket → voice runtime echo (601) | two-way audio, 5 ms round trip |
+| Softphone sim registered as 6001 over the LAN address → PBX echo (600) and runtime echo (601) | two-way audio, 1 ms and 5 ms |
+| Bridge networking: SDP media address advertised to the softphone | the host LAN IP, not a container IP; audio both ways |
+| Workspace trunk: render, ARI reload, `pjsip show endpoint` with `VAP_TRUNK`, then removal | pass |
+| Live call: keypad `0` over SIP → transfer to an unregistered extension (`CHANUNAVAIL`) → back to the employee in the same conversation, held 85 s (keepalive) | pass |
+
+The live transfer check found a race in the runtime. 22.11 fails a `Dial()` to
+an unregistered phone within a millisecond, so `transfer-failed` could arrive
+before the first leg had finished shutting down, and the caller heard
+“nobody is available”. The runtime now waits up to 5 s for the first leg, and
+a test covers it. Dial `603` with `DIAG_DTMF` set to script the live check.
 
 ## Quick start
 

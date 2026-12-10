@@ -314,7 +314,16 @@ async def test_press_zero_and_unanswered_transfer_comes_back(make_client):
     assert (await c.get(f"{base}/conversations/{conv_id}/analysis")).json() is None
 
     # Nobody picks up: the caller is back with the employee, who is told why.
+    # Asterisk can report that before the first leg has finished shutting down.
+    server.states[conv_id].active = True
+
+    async def first_leg_done():
+        await asyncio.sleep(0.3)
+        server.states[conv_id].active = False
+
+    done = asyncio.create_task(first_leg_done())
     r = await http.get("/asterisk/transfer-failed", params={"uuid": conv_id, "status": "NOANSWER"})
+    await done
     assert r.text == conv_id
     async with _Call(server, conv_id) as call:
         await _wait(lambda: len(fakes.created) == 2 and fakes.created[1].llm.contexts >= 1)

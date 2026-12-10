@@ -154,7 +154,7 @@ flowchart LR
 | `api` | FastAPI, SQLAlchemy 2 (async), Alembic | Auth, workspaces, employees, knowledge, conversations, simulations, SSE | 8700 |
 | `voice` | Python, Pipecat (phase 1 `agent`) | Runs calls: AudioSocket (phone) + SmallWebRTC (browser); loads published config | 8701 (HTTP), 9093 (AudioSocket) |
 | `worker` | Python, arq on Dragonfly | Crawl + extract, embeddings, post-call analytics, simulations, webhooks | — |
-| `asterisk` | Asterisk 22 | SIP, dialplan, recordings | 5070, 8188 (ARI), 30000-30099/udp |
+| `asterisk` | Asterisk 22.11.0 LTS (built from source) | SIP, dialplan, recordings | 5070, 8188 (ARI), 30000-30099/udp |
 | `postgres` | Postgres 17 | All relational data | 5442 |
 | `qdrant` | Qdrant | Knowledge chunks | 6343 (HTTP), 6344 (gRPC) |
 | `dragonfly` | Dragonfly | Sessions, rate limits, job queue, pub/sub, config cache | 6389 |
@@ -586,8 +586,8 @@ and tool wiring without keys.
   announcement, silence and max-length handling.
 - Per-workspace SIP trunk and DID → employee mapping in the UI.
 - Screenshots, final README pass.
-- As built: Asterisk moved to 22 LTS (Ubuntu 26.04), because 20.6 doesn't
-  forward DTMF over AudioSocket. 22 also drops quiet AudioSocket sessions
+- As built: Asterisk moved to 22.11.0 LTS, compiled from source in the
+  image, because 20.6 doesn't forward DTMF over AudioSocket. 22 also drops quiet AudioSocket sessions
   after 2 s, so the runtime sends a silence keepalive. Non-zero keypad
   digits go to the employee as one typed entry.
 

@@ -49,8 +49,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
       - name: Build image
-        run: docker build -t vap-asterisk:ci asterisk
+        # Asterisk is compiled from source; the layer cache keeps that to Dockerfile changes.
+        uses: docker/build-push-action@v6
+        with:
+          context: asterisk
+          tags: vap-asterisk:ci
+          load: true
+          cache-from: type=gha,scope=asterisk
+          cache-to: type=gha,mode=max,scope=asterisk
       - name: Boot and inspect
         run: |
           cp .env.example .env
@@ -62,7 +70,9 @@ jobs:
           docker exec ast asterisk -rx "dialplan show employee" | grep -q "AudioSocket"
           docker exec ast asterisk -rx "dialplan show transfer@employee" | grep -q "transfer-failed"
           docker exec ast asterisk -rx "dialplan show from-trunk" | grep -q "Goto(employee"
-          docker exec ast asterisk -rx "core show version" | grep -q "Asterisk 22"
+          docker exec ast asterisk -rx "core show version" | grep -q "Asterisk 22.11.0"
+          docker exec ast asterisk -rx "module show like func_curl" | grep -q "func_curl.so"
+          docker exec ast asterisk -rx "module show like res_ari.so" | grep -q "res_ari.so"
       - name: Logs on failure
         if: failure()
         run: docker logs ast | tail -100
